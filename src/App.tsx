@@ -6,6 +6,7 @@ import { formName } from "../eff1gy/src/components/Storage";
 import { count, deposit, move, newBank, PER_BOX, readBank, rebuild, settle, withdraw, writeBank, type Bank, type Entry, type Spot } from "./bank";
 import { CloudPanel, SaveYourNumber } from "./CloudPanel";
 import { OpenDialog } from "./OpenDialog";
+import { BoxPicker, EntryCard, hits, matches } from "./BankTools";
 import type { LinkTarget } from "../eff1gy/src/components/ConsoleSaves";
 import { cloud, Conflict, keysFor, newNumber, type Keys } from "./cloud";
 import { host, type CloudLink, type Opened } from "./host";
@@ -17,11 +18,11 @@ const hashOf = async (text: string) => Array.from(new Uint8Array(await crypto.su
 
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
-function BoxNav({ label, at, total, go }: { label: string; at: number; total: number; go: (n: number) => void }) {
+function BoxNav({ label, at, total, go, onLabel }: { label: string; at: number; total: number; go: (n: number) => void; onLabel?: () => void }) {
   return (
     <div className="boxnav">
       <button className="btn ghost icon sm" onClick={() => go((at + total - 1) % total)} aria-label="Previous box">‹</button>
-      <span className="boxname">{label}</span>
+      {onLabel ? <button className="boxname btn ghost sm" onClick={onLabel} title="All boxes">{label}</button> : <span className="boxname">{label}</span>}
       <button className="btn ghost icon sm" onClick={() => go((at + 1) % total)} aria-label="Next box">›</button>
     </div>
   );
@@ -40,6 +41,9 @@ export function App() {
   const [, setRev] = useState(0);
   const [toast, setToast] = useState<{ text: string; err?: boolean } | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [showBoxes, setShowBoxes] = useState(false);
+  const [picked, setPicked] = useState<Spot | null>(null);
   const [update, setUpdate] = useState<{ version: string; mac?: boolean } | null>(null);
   const [bankRev, setBankRev] = useState(0);
   const [link, setLink] = useState<CloudLink | null>(null);
@@ -393,7 +397,17 @@ export function App() {
               <b>Arca</b>
               <span>{bb.slots.filter(Boolean).length} in this box</span>
             </div>
-            <BoxNav label={bb.name} at={bankBox} total={bank.boxes.length} go={setBankBox} />
+            <BoxNav label={bb.name} at={bankBox} total={bank.boxes.length} go={setBankBox} onLabel={() => setShowBoxes(true)} />
+          </div>
+          <div className="bank-search">
+            <input className="field" placeholder="Search Arca: name, move, trainer, game, shiny…" value={query} spellCheck={false} onChange={(e) => setQuery(e.target.value)} />
+            {query.trim() && (
+              <div className="bank-hits">
+                {hits(bank, query).length ? hits(bank, query).slice(0, 24).map(([b, n]) => (
+                  <button key={b} className={"btn sm" + (b === bankBox ? " on" : "")} onClick={() => setBankBox(b)}>Box {b + 1} · {n}</button>
+                )) : <span className="muted">Nothing matches</span>}
+              </div>
+            )}
           </div>
           <div className="grid" style={{ "--cols": 6 } as React.CSSProperties}>
             {Array.from({ length: PER_BOX }, (_, i) => {
@@ -401,14 +415,29 @@ export function App() {
               const at = { box: bankBox, slot: i };
               const key = `b${bankBox}:${i}`;
               return (
-                <button key={i} title={e ? entryTitle(e) : undefined} className={"slot" + (e ? " filled" : "") + (over === key ? " drop" : "")} {...slotProps(key, { from: "bank", at }, { to: "bank", at }, !!e)}>
+                <button key={i} title={e ? entryTitle(e) : undefined} onClick={() => e && setPicked(at)}
+                  className={"slot" + (e ? " filled" : "") + (over === key ? " drop" : "") + (e && query.trim() && !matches(e, query) ? " dim" : "") + (picked?.box === bankBox && picked.slot === i ? " sel" : "")}
+                  {...slotProps(key, { from: "bank", at }, { to: "bank", at }, !!e)}>
                   {e && <Sprite species={e.portable.species} form={e.portable.formLabel} shiny={e.portable.shiny} />}
                 </button>
               );
             })}
           </div>
+          {picked && bank.boxes[picked.box]?.slots[picked.slot] && <EntryCard entry={bank.boxes[picked.box].slots[picked.slot]!} onClose={() => setPicked(null)} />}
         </section>
       </main>
+      {showBoxes && (
+        <BoxPicker
+          bank={bank}
+          at={bankBox}
+          query={query}
+          onPick={(b) => {
+            setBankBox(b);
+            setShowBoxes(false);
+          }}
+          onClose={() => setShowBoxes(false)}
+        />
+      )}
 
       {toast && (
         <div className="toasts">

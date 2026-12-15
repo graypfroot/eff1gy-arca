@@ -43,3 +43,31 @@
 .open-dialog > .btn.ghost { align-self: center; }
 @media (max-width: 820px) { .open-lists { grid-template-columns: 1fr; } }
 .loud .row { display: flex; gap: 8px; }
+.bank-search { display: flex; flex-direction: column; gap: 8px; }
+.bank-search .field { width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--border-2); border-radius: 8px; background: var(--well); }
+.bank-hits { display: flex; flex-wrap: wrap; gap: 6px; }
+.bank-hits .muted { color: var(--text-3); }
+.slot.dim { opacity: 0.22; }
+.boxname.btn { min-width: 110px; font-weight: 600; font-size: 13px; }
+.box-picker { width: 620px; }
+.box-grid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; width: 100%; }
+.box-cell { display: flex; flex-direction: column; align-items: center; padding: 6px 0; border: 1px solid var(--border); border-radius: 8px; background: var(--well); }
+.box-cell span { font-weight: 650; }
+.box-cell small { color: var(--text-3); font-size: 11px; }
+.box-cell.on { border-color: var(--accent-ring); background: var(--accent-soft); }
+.box-cell.hit small { color: var(--accent); font-weight: 700; }
+.box-cell.full small { color: var(--text-2); }
+.arca-panel.bank { position: relative; }
+.entry-card { position: absolute; left: 14px; right: 14px; bottom: 14px; z-index: 5; padding: 12px; border: 1px solid var(--border-2); border-radius: 12px; background: var(--surface-2); box-shadow: var(--shadow); }
+.entry-top { display: flex; align-items: center; gap: 10px; }
+.entry-sprite { width: 56px; height: 56px; position: relative; }
+.entry-sprite .sprite { position: absolute; inset: 0; }
+.entry-name { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.entry-name b { font-size: 15px; }
+.entry-name span { color: var(--text-3); font-size: 12px; }
+.entry-card dl { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 14px; margin: 10px 0; }
+.entry-card dl div { display: flex; justify-content: space-between; gap: 8px; min-width: 0; }
+.entry-card dt { color: var(--text-3); }
+.entry-card dd { margin: 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.entry-moves { display: flex; flex-wrap: wrap; gap: 6px; }
+.entry-moves span { padding: 3px 9px; border-radius: 999px; background: var(--well); border: 1px solid var(--border); font-size: 12px; }
