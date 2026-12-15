@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { normalize, pretty } from "./cloud";
 
-export function SaveYourNumber({ number, onDone }: { number: string; onDone: () => void }) {
+export function SaveYourNumber({ number, onDone, onCancel }: { number: string; onDone: () => void; onCancel: () => void }) {
   const [saved, setSaved] = useState(false);
   const [wait, setWait] = useState(8);
   const [copied, setCopied] = useState(false);
@@ -13,36 +13,38 @@ export function SaveYourNumber({ number, onDone }: { number: string; onDone: () 
   }, [wait]);
 
   return (
-    <div className="scrim loud-scrim">
-      <div className="loud" role="alertdialog" aria-labelledby="loud-title">
-        <h1 id="loud-title">⚠ WRITE THIS DOWN NOW ⚠</h1>
-        <div className="loud-number" aria-label="Your Arca account number">{number}</div>
-        <ul>
-          <li>TAKE PICS WITH YOUR PHONE</li>
-          <li>SAVE IT TO YOUR NOTES</li>
-          <li>SAVE IT TO ONEDRIVE AND ICLOUD</li>
-          <li>KEEP THIS SAFE OR IT IS GONE FOREVER</li>
+    <div className="scrim">
+      <div className="dialog loud" role="alertdialog" aria-labelledby="loud-title">
+        <h2 id="loud-title">Write down your account number</h2>
+        <p className="loud-lead">It's the only way back into your Arca cloud. There's no email and no reset.</p>
+        <div className="loud-number">
+          <code aria-label="Your Arca account number">{number}</code>
+          <button
+            className="btn sm"
+            onClick={() => {
+              void navigator.clipboard?.writeText(number);
+              setCopied(true);
+            }}
+          >
+            {copied ? "Copied" : "Copy"}
+          </button>
+        </div>
+        <ul className="loud-list">
+          <li>Take a picture of it with your phone</li>
+          <li>Save it in your notes</li>
+          <li>Save it to OneDrive or iCloud</li>
+          <li className="bad">Lose it and your cloud backup is gone forever</li>
         </ul>
-        <p>
-          This number is the only key to your Arca cloud. There's no email, no password reset and nobody who can look it up for you.
-          Lose it and your cloud backup is gone for good.
-        </p>
-        <button
-          className="btn"
-          onClick={() => {
-            void navigator.clipboard?.writeText(number);
-            setCopied(true);
-          }}
-        >
-          {copied ? "Copied. Now paste it somewhere safe." : "Copy it"}
-        </button>
         <label className="loud-check">
           <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} />
           I saved it in more than one place
         </label>
-        <button className="btn lg danger-solid" disabled={!saved || wait > 0} onClick={onDone}>
-          {wait > 0 ? `Read it again (${wait})` : "I have it saved"}
-        </button>
+        <div className="row">
+          <button className="btn ghost" onClick={onCancel}>Cancel</button>
+          <button className="btn primary" disabled={!saved || wait > 0} onClick={onDone}>
+            {wait > 0 ? `Done (${wait})` : "Done"}
+          </button>
+        </div>
       </div>
     </div>
   );

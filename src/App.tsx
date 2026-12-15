@@ -13,6 +13,8 @@ import logo from "../assets/logo.png";
 
 type Drag = { from: "save"; loc: Loc } | { from: "bank"; at: Spot } | null;
 
+const hashOf = async (text: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))), (b) => b.toString(16).padStart(2, "0")).join("");
+
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
 function BoxNav({ label, at, total, go }: { label: string; at: number; total: number; go: (n: number) => void }) {
@@ -102,7 +104,7 @@ export function App() {
     setCloudBusy(true);
     try {
       const etag = await cloud(keys).put("bank", data, overwrite === undefined ? link.etag : overwrite);
-      await linkTo({ number: link.number, etag });
+      await linkTo({ number: link.number, etag, synced: await hashOf(writeBank(bank)) });
       setConflict(null);
       setCloudNote(`Backed up at ${new Date().toLocaleTimeString()}`);
     } catch (e) {
@@ -126,13 +128,33 @@ export function App() {
     const got = await cloud(k).get("bank");
     if (!got) return false;
     const next = readBank(new TextDecoder().decode(got.data));
-    await linkTo({ number, etag: got.etag });
+    await linkTo({ number, etag: got.etag, synced: await hashOf(writeBank(next)) });
     setBank(next);
     await host.saveBank(writeBank(next));
     setConflict(null);
     setCloudNote(`Got ${count(next)} Pokémon from the cloud`);
     return true;
   }, [linkTo]);
+
+  // another pc may have backed up since, pull it in if this one hasn't changed since the last sync
+  const lastCheck = useRef(0);
+  const syncCheck = useCallback(async () => {
+    if (!bank || !link || !keys || cloudBusy || conflict !== null || Date.now() - lastCheck.current < 60_000) return;
+    lastCheck.current = Date.now();
+    const there = (await cloud(keys).list().catch(() => [])).find((b) => b.name === "bank");
+    if (!there || there.etag === link.etag) return;
+    if (link.synced && (await hashOf(writeBank(bank))) === link.synced) {
+      await takeCloud(link.number, keys).catch((e) => setCloudNote(said(e)));
+      say("Picked up the newer bank from your other PC");
+    } else setConflict(there.etag);
+  }, [bank, link, keys, cloudBusy, conflict, takeCloud, say]);
+
+  useEffect(() => {
+    void syncCheck();
+    const onFocus = () => void syncCheck();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [syncCheck]);
 
   const join = useCallback(async (number: string) => {
     if (!bank) return;
@@ -272,6 +294,7 @@ export function App() {
       {fresh && (
         <SaveYourNumber
           number={fresh}
+          onCancel={() => setFresh(null)}
           onDone={() => {
             const n = fresh;
             setFresh(null);

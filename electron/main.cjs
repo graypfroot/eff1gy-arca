@@ -81,7 +81,7 @@ ipcMain.handle("cloud:get", () => {
 });
 ipcMain.handle("cloud:set", (_e, value) => {
   fs.mkdirSync(home(), { recursive: true });
-  if (value && typeof value.number === "string") writeSafe(cloudFile(), JSON.stringify({ number: value.number, etag: typeof value.etag === "string" ? value.etag : null }));
+  if (value && typeof value.number === "string") writeSafe(cloudFile(), JSON.stringify({ number: value.number, etag: typeof value.etag === "string" ? value.etag : null, synced: typeof value.synced === "string" ? value.synced : null }));
   else fs.rmSync(cloudFile(), { force: true });
   return true;
 });

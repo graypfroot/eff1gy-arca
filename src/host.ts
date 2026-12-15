@@ -23,6 +23,7 @@ interface Bridge {
 export interface CloudLink {
   number: string;
   etag: string | null;
+  synced?: string | null;
 }
 
 const bridge = (window as unknown as { arca?: Bridge }).arca;
