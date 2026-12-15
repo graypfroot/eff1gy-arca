@@ -17,4 +17,5 @@ export function makeServer(opts: {
   checkEntry?: (body: Uint8Array) => Promise<{ entry: unknown; error?: undefined } | { error: string }>;
   now?: () => number;
   trustProxy?: boolean;
+  freeDisk?: number;
 }): Server;

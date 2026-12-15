@@ -11,7 +11,7 @@ import { deposit, newBank, writeBank, type Bank } from "../src/bank";
 import { cloud, Conflict, keysFor, newNumber, normalize } from "../src/cloud";
 
 const root = mkdtempSync(join(tmpdir(), "arca-cloud-"));
-const server = makeServer({ root, check: checkBank, trustProxy: false });
+const server = makeServer({ root, check: checkBank, trustProxy: false, freeDisk: 64 * 1024 * 1024 });
 let base = "";
 
 beforeAll(async () => {
@@ -178,7 +178,7 @@ describe("only real pokemon get in", () => {
 
   it("limits new accounts from one place", async () => {
     const own = mkdtempSync(join(tmpdir(), "arca-limit-"));
-    const s = makeServer({ root: own, check: checkBank, trustProxy: false });
+    const s = makeServer({ root: own, check: checkBank, trustProxy: false, freeDisk: 64 * 1024 * 1024 });
     await new Promise<void>((r) => s.listen(0, "127.0.0.1", () => r()));
     const at = `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
     const body = writeBank(await bankWith("e"));
@@ -195,6 +195,17 @@ describe("only real pokemon get in", () => {
     rmSync(own, { recursive: true, force: true });
     expect(results.filter((r) => r === "ok").length).toBe(LIMITS.newPerHour);
     expect(results.at(-1)).toMatch(/too many new accounts/);
+  });
+
+  it("turns new accounts away when the disk is close to full", async () => {
+    const own = mkdtempSync(join(tmpdir(), "arca-full-"));
+    const s = makeServer({ root: own, check: checkBank, trustProxy: false, freeDisk: Number.MAX_SAFE_INTEGER });
+    await new Promise<void>((r) => s.listen(0, "127.0.0.1", () => r()));
+    const at = `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
+    const put = cloud(await keysFor(newNumber()), at).put("bank", new TextEncoder().encode(writeBank(await bankWith("e"))), null);
+    await expect(put).rejects.toThrow(/server is full/);
+    s.close();
+    rmSync(own, { recursive: true, force: true });
   });
 });
 

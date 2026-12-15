@@ -51,7 +51,7 @@ const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/;
 const sumOf = (entry) => createHash("sha256").update(JSON.stringify(entry)).digest("hex").slice(0, 32);
 const sameKey = (a, b) => typeof a === "string" && typeof b === "string" && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
-export function makeServer({ root, check, checkEntry, now = () => Date.now(), trustProxy = true }) {
+export function makeServer({ root, check, checkEntry, now = () => Date.now(), trustProxy = true, freeDisk = LIMITS.freeDisk }) {
   if (typeof check !== "function") throw new Error("the server needs a bank checker");
   const locks = new Map();
   const hits = new Map();
@@ -282,7 +282,7 @@ export function makeServer({ root, check, checkEntry, now = () => Date.now(), tr
         if (req.headers["if-none-match"] === "*" && cur) return send(res, 412, { error: "already there", etag: cur.etag });
         if (isNew) {
           const disk = await statfs(root);
-          if (disk.bavail * disk.bsize < LIMITS.freeDisk) return send(res, 507, { error: "the server is full right now" });
+          if (disk.bavail * disk.bsize < freeDisk) return send(res, 507, { error: "the server is full right now" });
           if (tooMany(births, ipOf(req), LIMITS.newPerHour, 3_600_000)) return send(res, 429, { error: "too many new accounts from here, try later" });
         }
         await mkdir(dir, { recursive: true });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { openSave, type SaveFile } from "../eff1gy/src/lib";
 import { BUILDERS } from "../eff1gy/tests/all-fixtures";
-import { count, deposit, free, move, newBank, readBank, rebuild, reconcile, rehome, release, settle, unplace, withdraw, writeBank, type Bank, type Entry } from "../src/bank";
+import { count, deposit, free, move, newBank, readBank, rebuild, reconcile, rehome, release, settle, syncText, takesCloud, unplace, withdraw, writeBank, type Bank, type Entry } from "../src/bank";
 
 const open = (kind: string) => openSave(BUILDERS[kind](), `${kind}.sav`);
 
@@ -246,5 +246,29 @@ describe("picking up after a crash", () => {
     const other = (await midway("abc")).back;
     expect(reconcile(other, null)).toBe("unsure");
     expect(ids(back).sort()).toEqual([out.id, came.id].sort());
+  });
+});
+
+describe("taking a newer bank from the cloud", () => {
+  it("only takes it over a bank that's unchanged, or one that never synced and has nothing in it", async () => {
+    const s = await openSave(BUILDERS.e(), "e.sav");
+    const m = s.blank();
+    s.setSpecies(m, 25);
+    s.setLevel(m, 10);
+    m.dirty = true;
+    s.fixup(m);
+    const bank = newBank();
+    expect(takesCloud(bank, false, false)).toBe(true);
+    deposit(bank, s, m, { box: 0, slot: 0 });
+    expect(takesCloud(bank, false, false)).toBe(false);
+    expect(takesCloud(bank, true, true)).toBe(true);
+    // the last pokemon got taken out here and that isn't backed up yet, so a remote change is a real conflict
+    bank.boxes[0].slots[0] = null;
+    expect(takesCloud(bank, true, false)).toBe(false);
+    expect(takesCloud(bank, true, true)).toBe(true);
+  });
+
+  it("a new bank and the same bank read back from disk look the same to sync", () => {
+    expect(syncText(readBank(writeBank(newBank())))).toBe(syncText(newBank()));
   });
 });

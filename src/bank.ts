@@ -60,7 +60,7 @@ const fromB64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeA
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
 
 export function newBank(): Bank {
-  return { app: "eff1gy-arca", v: 1, boxes: Array.from({ length: BOXES }, (_, i) => ({ name: `Box ${i + 1}`, slots: Array(PER_BOX).fill(null) })) };
+  return { app: "eff1gy-arca", v: 1, boxes: Array.from({ length: BOXES }, (_, i) => ({ name: `Box ${i + 1}`, slots: Array(PER_BOX).fill(null) })), held: [] };
 }
 
 export function free(bank: Bank, from: Spot = { box: 0, slot: 0 }): Spot | null {
@@ -197,6 +197,10 @@ export function syncText(bank: Bank) {
 
 // no pokemon anywhere and nothing waiting, so there's nothing a download could overwrite
 export const blank = (bank: Bank) => !bank.boxes.some((b) => b.slots.some(Boolean)) && !bank.held?.length && !bank.pending;
+
+// whether a newer cloud bank can just replace this one: nothing changed here since the last sync, or it never synced and
+// has nothing in it. a bank that synced before and is empty now got emptied on this pc, and that needs a person
+export const takesCloud = (bank: Bank, everSynced: boolean, unchanged: boolean) => unchanged || (!everSynced && blank(bank));
 
 export const count = (bank: Bank) => bank.boxes.reduce((n, b) => n + b.slots.filter(Boolean).length, 0);
 

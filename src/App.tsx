@@ -3,7 +3,7 @@ import { openSave, PARTY, type Loc, type Mon, type SaveFile } from "../eff1gy/sr
 import { Icon } from "../eff1gy/src/components/Icon";
 import { Sprite } from "../eff1gy/src/components/Sprite";
 import { formName } from "../eff1gy/src/components/Storage";
-import { asEntry, blank, count, newBank, PER_BOX, readBank, reconcile, syncText, writeBank, type Bank, type Entry, type Spot } from "./bank";
+import { asEntry, count, newBank, PER_BOX, readBank, reconcile, syncText, takesCloud, writeBank, type Bank, type Entry, type Spot } from "./bank";
 import { hashBytes, hashText, Keeper, type Target } from "./keeper";
 import { CloudPanel, SaveYourNumber } from "./CloudPanel";
 import { OpenDialog } from "./OpenDialog";
@@ -202,9 +202,9 @@ export function App() {
     // never swap the bank out from under a save that still has moves waiting to be written
     if (k.pending) return;
     const mine = writeBank(k.bank);
-    // nothing changed here since the last sync (older versions hashed the whole file), or there's nothing here to lose
+    // older versions hashed the whole file, so either hash counts as unchanged
     const same = !!link.synced && [await hashText(syncText(k.bank)), await hashText(writeBank({ ...k.bank, pending: undefined }))].includes(link.synced);
-    if (same || blank(k.bank)) {
+    if (takesCloud(k.bank, !!link.synced, same)) {
       try {
         if (await takeCloud(link.number, keys, mine)) say("Picked up the newer bank from your other PC");
         else setCloudNote("The cloud bank wasn't there anymore, so nothing changed");

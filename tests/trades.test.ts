@@ -11,7 +11,7 @@ import { deposit, newBank, type Entry } from "../src/bank";
 
 const root = mkdtempSync(join(tmpdir(), "arca-trades-"));
 let clock = Date.now();
-const server = makeServer({ root, check: checkBank, checkEntry, trustProxy: false, now: () => clock });
+const server = makeServer({ root, check: checkBank, checkEntry, trustProxy: false, freeDisk: 64 * 1024 * 1024, now: () => clock });
 let base = "";
 
 beforeAll(async () => {
