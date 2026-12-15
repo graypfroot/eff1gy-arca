@@ -187,6 +187,17 @@ export function readBank(text: string): Bank {
 
 export const writeBank = (bank: Bank) => JSON.stringify(bank);
 
+// what two pcs compare to tell if they hold the same bank. pending and arrived only ever mean something on this pc
+export function syncText(bank: Bank) {
+  const { pending, arrived, ...shared } = bank;
+  void pending;
+  void arrived;
+  return writeBank(shared as Bank);
+}
+
+// no pokemon anywhere and nothing waiting, so there's nothing a download could overwrite
+export const blank = (bank: Bank) => !bank.boxes.some((b) => b.slots.some(Boolean)) && !bank.held?.length && !bank.pending;
+
 export const count = (bank: Bank) => bank.boxes.reduce((n, b) => n + b.slots.filter(Boolean).length, 0);
 
 // what to do with moves that were still pending when arca last closed, given what the game file holds now.

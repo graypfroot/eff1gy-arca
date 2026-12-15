@@ -3,7 +3,7 @@ import { openSave, PARTY, type Loc, type Mon, type SaveFile } from "../eff1gy/sr
 import { Icon } from "../eff1gy/src/components/Icon";
 import { Sprite } from "../eff1gy/src/components/Sprite";
 import { formName } from "../eff1gy/src/components/Storage";
-import { asEntry, count, newBank, PER_BOX, readBank, reconcile, writeBank, type Bank, type Entry, type Spot } from "./bank";
+import { asEntry, blank, count, newBank, PER_BOX, readBank, reconcile, syncText, writeBank, type Bank, type Entry, type Spot } from "./bank";
 import { hashBytes, hashText, Keeper, type Target } from "./keeper";
 import { CloudPanel, SaveYourNumber } from "./CloudPanel";
 import { OpenDialog } from "./OpenDialog";
@@ -148,7 +148,7 @@ export function App() {
   const backup = useCallback(async (overwrite?: string | null) => {
     const k = keeper.current;
     if (!k || !link || !keys) return;
-    const text = writeBank(k.settledView());
+    const text = syncText(k.settledView());
     const data = new TextEncoder().encode(text);
     if (data.length > 15 * 1024 * 1024) return setCloudNote("The bank is too big to back up right now");
     setCloudBusy(true);
@@ -182,7 +182,7 @@ export function App() {
     const got = await cloud(k).get("bank");
     if (!got) return false;
     const next = readBank(new TextDecoder().decode(got.data));
-    const synced = await hashText(writeBank({ ...next, pending: undefined }));
+    const synced = await hashText(syncText(next));
     await kp.replace(next, expect);
     changed();
     await linkTo({ number, etag: got.etag, synced });
@@ -202,7 +202,9 @@ export function App() {
     // never swap the bank out from under a save that still has moves waiting to be written
     if (k.pending) return;
     const mine = writeBank(k.bank);
-    if (link.synced && (await hashText(mine)) === link.synced) {
+    // nothing changed here since the last sync (older versions hashed the whole file), or there's nothing here to lose
+    const same = !!link.synced && [await hashText(syncText(k.bank)), await hashText(writeBank({ ...k.bank, pending: undefined }))].includes(link.synced);
+    if (same || blank(k.bank)) {
       try {
         if (await takeCloud(link.number, keys, mine)) say("Picked up the newer bank from your other PC");
         else setCloudNote("The cloud bank wasn't there anymore, so nothing changed");
@@ -416,13 +418,14 @@ export function App() {
       const i = save.boxes[saveBox].slots.findIndex((m) => !m);
       return i < 0 ? null : { box: saveBox, index: i };
     };
-    const { moved, why, lost } = k.allToSave(save, bankBox, room);
+    const { moved, stayed, why, lost } = k.allToSave(save, bankBox, room);
     if (moved) {
       setDirty(true);
       changed();
     }
     const behind = lost.length ? `. Left behind, this game doesn't have them: ${lost.join(", ")}` : "";
-    say(moved ? `Moved ${moved} into the save${why.length ? `. Some stayed: ${why.join(", ")}` : ""}${behind}` : why.length ? why.join(", ") : "No room or nothing to move", !moved);
+    const reasons = why.length ? ` (${why.join(", ")})` : "";
+    say(moved ? `Moved ${moved} into the save${stayed ? `, ${stayed} stayed${reasons}` : ""}${behind}` : why.length ? why.join(", ") : "No room or nothing to move", !moved);
   }, [save, party, saveBox, bankBox, changed, say, busy]);
 
   const slotProps = (key: string, start: Drag, target: Parameters<typeof drop>[0], filled: boolean) => ({

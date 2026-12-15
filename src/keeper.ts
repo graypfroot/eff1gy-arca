@@ -152,11 +152,12 @@ export class Keeper {
     // gen 1 and 2 boxes close up the gap when one leaves, so clear from the back
     for (const loc of [...gone].reverse()) save.set(loc, null);
     if (gone.length) void this.keep();
-    return { moved: gone.length, left, full };
+    // whatever's still there stayed, whether it couldn't move or there was no room left for it
+    return { moved: gone.length, left: locs.filter((l) => save.get(l)).length, full };
   }
 
   allToSave(save: SaveFile, box: number, room: () => Loc | null) {
-    if (this.busy) return { moved: 0, why: [this.busy], lost: [] };
+    if (this.busy) return { moved: 0, stayed: 0, why: [this.busy], lost: [] };
     const slots = this.bank.boxes[box].slots;
     let moved = 0;
     const why = new Set<string>();
@@ -182,7 +183,7 @@ export class Keeper {
       moved++;
     }
     if (moved) void this.keep();
-    return { moved, why: [...why], lost: [...lost] };
+    return { moved, stayed: slots.filter(Boolean).length, why: [...why], lost: [...lost] };
   }
 
   // the bank goes on disk first with a note of what's about to be written, then the game, then the bank again.
