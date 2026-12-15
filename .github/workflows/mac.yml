@@ -2,6 +2,10 @@ name: Mac
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: which mac to build on, both make the same app for intel and apple chips
+        default: macos-15-intel
 
 permissions:
   contents: write
@@ -12,7 +16,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     defaults:
       run:
         shell: bash
