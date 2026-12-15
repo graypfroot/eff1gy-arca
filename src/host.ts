@@ -9,6 +9,8 @@ interface Bridge {
   saveBank(text: string): Promise<boolean>;
   openSave(): Promise<Opened | null>;
   writeSave(file: string, data: Uint8Array): Promise<boolean>;
+  onUpdate(fn: (info: { version: string; mac?: boolean }) => void): void;
+  installUpdate(): Promise<void>;
 }
 
 const bridge = (window as unknown as { arca?: Bridge }).arca;
@@ -40,5 +42,7 @@ export const host = {
   loadBank: () => (bridge ? bridge.loadBank() : Promise.resolve(localStorage.getItem(KEY))),
   saveBank: (text: string) => (bridge ? bridge.saveBank(text) : Promise.resolve((localStorage.setItem(KEY, text), true))),
   openSave: () => (bridge ? bridge.openSave() : pick()),
+  onUpdate: (fn: (info: { version: string; mac?: boolean }) => void) => bridge?.onUpdate(fn),
+  installUpdate: () => bridge?.installUpdate(),
   writeSave: (file: Opened, data: Uint8Array) => (bridge && file.path ? bridge.writeSave(file.path, data) : Promise.resolve((download(file.name, data), true))),
 };

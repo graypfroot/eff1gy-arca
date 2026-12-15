@@ -1,0 +1,84 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            target: --win
+          - os: ubuntu-latest
+            target: --linux
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: echo "VERSION=0.1.${{ github.run_number }}" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - if: runner.os == 'Linux'
+        run: npm test
+      - run: npm version "$VERSION" --no-git-tag-version --allow-same-version
+      - run: npm run build
+      - run: npx electron-builder ${{ matrix.target }} --publish never --config electron-builder.config.cjs 2>&1 | tee build.log
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            release/*.exe
+            release/*.AppImage
+            release/*.deb
+            release/*.exe.blockmap
+            release/latest*.yml
+      - if: failure()
+        run: echo "::error::$(tail -n 25 build.log 2>/dev/null | tr '\n' '~')"
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency:
+      group: publish
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: echo "VERSION=0.1.${{ github.run_number }}" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v5
+        with:
+          name: Windows
+          path: out
+      - uses: actions/download-artifact@v5
+        with:
+          name: Linux
+          path: out
+      - run: gh release download --pattern Arca-mac.dmg --pattern latest-mac.yml --dir carry || mkdir -p carry
+      - run: (cd out && sha256sum *; cd ../carry && sha256sum * 2>/dev/null || true) > SHA256SUMS.txt && mv SHA256SUMS.txt out/ && cat out/SHA256SUMS.txt
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: out/*
+      - run: |
+          shopt -s nullglob
+          latest=$(gh release view --json tagName --jq .tagName 2>/dev/null || echo v0.0.0)
+          newest=$(printf '%s\n' "$latest" "v$VERSION" | sort -V | tail -1)
+          gh release create "v$VERSION" out/* carry/* --title "v$VERSION" --notes "" --latest=$([ "$newest" = "v$VERSION" ] && echo true || echo false)

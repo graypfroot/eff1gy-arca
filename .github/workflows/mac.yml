@@ -1,0 +1,77 @@
+name: Mac
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mac
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - id: tag
+        run: echo "tag=$(gh release view --json tagName --jq .tagName)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.tag.outputs.tag }}
+          submodules: true
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: |
+          tag="${{ steps.tag.outputs.tag }}"
+          npm version "${tag#v}" --no-git-tag-version --allow-same-version
+      - run: npm run build
+      - run: npx electron-builder --mac --publish never --config electron-builder.config.cjs
+      - uses: actions/upload-artifact@v5
+        with:
+          name: macOS
+          if-no-files-found: error
+          path: |
+            release/*.dmg
+            release/latest-mac.yml
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.build.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: macOS
+          path: out
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: out/*
+      # releases keep coming while a mac build waits for a runner, so the newest one gets these files too
+      - run: |
+          latest=$(gh release view --json tagName --jq .tagName)
+          for tag in $(printf '%s\n' "$TAG" "$latest" | sort -u); do
+            rm -rf old && mkdir old
+            gh release download "$tag" --pattern SHA256SUMS.txt --dir old || true
+            { grep -v -e ' Arca-mac.dmg$' -e ' latest-mac.yml$' old/SHA256SUMS.txt 2>/dev/null || true; (cd out && sha256sum Arca-mac.dmg latest-mac.yml); } > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+            gh release upload "$tag" out/Arca-mac.dmg out/latest-mac.yml SHA256SUMS.txt --clobber
+          done

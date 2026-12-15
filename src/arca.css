@@ -16,3 +16,5 @@
 .empty-panel { flex: 1; display: grid; place-items: center; min-height: 260px; }
 .empty-panel .btn { display: inline-flex; align-items: center; gap: 8px; }
 @media (max-width: 760px) { .arca-main { grid-template-columns: 1fr; } }
+.arca-update { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 6px 14px; background: var(--accent-soft); border-bottom: 1px solid var(--accent-ring); }
+.arca-update a { color: var(--accent); }

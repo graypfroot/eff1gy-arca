@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, shell } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -53,6 +53,33 @@ ipcMain.handle("save:write", (_e, file, data) => {
 
 ipcMain.handle("app:folder", () => home());
 
+let updater = null;
+let ready = null;
+// windows and linux update in the background and swap in when you hit restart, mac just gets told
+function setupUpdater() {
+  if (!app.isPackaged) return;
+  try {
+    updater = require("electron-updater").autoUpdater;
+  } catch {
+    return;
+  }
+  updater.autoDownload = process.platform !== "darwin";
+  updater.autoInstallOnAppQuit = true;
+  updater.on("update-available", (i) => process.platform === "darwin" && win?.webContents.send("update", { version: i.version, mac: true }));
+  updater.on("update-downloaded", (i) => {
+    ready = i.version;
+    win?.webContents.send("update", { version: i.version });
+  });
+  updater.on("error", () => {});
+  const check = () => updater.checkForUpdates().catch(() => {});
+  check();
+  setInterval(check, 4 * 60 * 60 * 1000);
+}
+
+ipcMain.handle("update:install", () => {
+  if (ready && updater) updater.quitAndInstall(true, true);
+});
+
 function open() {
   win = new BrowserWindow({
     width: 1180,
@@ -65,10 +92,16 @@ function open() {
     autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
-  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith("https://github.com/graypfroot/")) void shell.openExternal(url);
+    return { action: "deny" };
+  });
   if (DEV) win.loadURL("http://localhost:5190");
   else win.loadFile(path.join(__dirname, "..", "dist", "index.html"));
 }
 
-app.whenReady().then(open);
+app.whenReady().then(() => {
+  open();
+  setupUpdater();
+});
 app.on("window-all-closed", () => app.quit());

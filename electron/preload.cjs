@@ -6,4 +6,6 @@ contextBridge.exposeInMainWorld("arca", {
   openSave: () => ipcRenderer.invoke("save:open"),
   writeSave: (file, data) => ipcRenderer.invoke("save:write", file, data),
   folder: () => ipcRenderer.invoke("app:folder"),
+  onUpdate: (fn) => ipcRenderer.on("update", (_e, info) => fn(info)),
+  installUpdate: () => ipcRenderer.invoke("update:install"),
 });

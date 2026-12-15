@@ -34,6 +34,7 @@ export function App() {
   const [, setRev] = useState(0);
   const [toast, setToast] = useState<{ text: string; err?: boolean } | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  const [update, setUpdate] = useState<{ version: string; mac?: boolean } | null>(null);
   const drag = useRef<Drag>(null);
   const writing = useRef(Promise.resolve());
 
@@ -57,6 +58,8 @@ export function App() {
       }
     });
   }, [say]);
+
+  useEffect(() => host.onUpdate(setUpdate), []);
 
   const open = useCallback(async () => {
     if (dirty && !window.confirm(`${file?.name} has changes that aren't saved. Open another save anyway?`)) return;
@@ -163,6 +166,17 @@ export function App() {
         <button className="btn" onClick={() => void open()}>Open Save…</button>
         <button className="btn primary" disabled={!dirty} onClick={() => void write()}>Save</button>
       </header>
+
+      {update && (
+        <div className="arca-update">
+          <span>Arca {update.version} is out.</span>
+          {update.mac ? (
+            <a href="https://github.com/graypfroot/eff1gy-arca/releases/latest" target="_blank" rel="noreferrer">Get it</a>
+          ) : (
+            <button className="btn sm primary" disabled={dirty} title={dirty ? "Save first" : undefined} onClick={() => void host.installUpdate()}>Restart</button>
+          )}
+        </div>
+      )}
 
       <main className="arca-main">
         <section className="panel">

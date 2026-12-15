@@ -6,6 +6,17 @@
 
 Keeps your Pokemon between games. Open a save from any game [Eff1gy](https://github.com/graypfroot/eff1gy) reads, drag Pokemon into Arca, open another save, drag them back out. Any direction works, Emerald into Platinum or Scarlet into Red, as long as the game has that species.
 
+## Download
+
+| | |
+|-|-|
+| Windows | [Arca-Setup.exe](https://github.com/graypfroot/eff1gy-arca/releases/latest/download/Arca-Setup.exe) |
+| Mac (Intel and Apple Silicon) | [Arca-mac.dmg](https://github.com/graypfroot/eff1gy-arca/releases/latest/download/Arca-mac.dmg) |
+| Ubuntu, Debian, Mint, Pop!_OS | [Arca-ubuntu.deb](https://github.com/graypfroot/eff1gy-arca/releases/latest/download/Arca-ubuntu.deb) |
+| Any other Linux | [Arca-linux.AppImage](https://github.com/graypfroot/eff1gy-arca/releases/latest/download/Arca-linux.AppImage) |
+
+Windows and Linux update themselves, Arca shows a restart button when a new one is ready. Mac tells you there's a new version and links you here. The Mac app isn't signed by Apple, so the first time, right-click it and pick Open.
+
 > **Not for competitive play.** Eff1gy does not approve of cheating in competitive games. Do not use genned pokemon in competitive play.
 
 - 100 boxes, 3,000 Pokemon
