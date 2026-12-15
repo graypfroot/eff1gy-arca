@@ -1,28 +1,45 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, statfs, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
 
 const MB = 1024 * 1024;
 export const LIMITS = {
-  blob: 16 * MB,
-  account: 16 * MB,
+  blob: 8 * MB,
   freeDisk: 20 * 1024 * MB,
   perMinute: 240,
   newPerHour: 10,
 };
 const NAME = /^bank$/;
-const MAGIC = Buffer.from("ARC1");
+const LOCKED = Buffer.from("ARC2");
 
-// the server only ever sees a token derived from the account number, and only keeps a hash of that
+// the server only ever sees a token made from the account number and only keeps a hash of it
 const accountOf = (req) => {
   const m = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? "");
-  return m ? createHash("sha256").update(Buffer.from(m[1], "base64url")).digest("hex") : null;
+  if (!m) return null;
+  const token = Buffer.from(m[1], "base64url");
+  return { id: createHash("sha256").update(token).digest("hex"), token };
+};
+
+// banks on disk are locked with a key that only exists while the owner's request is open
+const keyFor = (token) => Buffer.from(hkdfSync("sha256", token, "eff1gy-arca", "at rest v1", 32));
+const lock = (token, data) => {
+  const iv = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", keyFor(token), iv);
+  const ct = Buffer.concat([c.update(data), c.final()]);
+  return Buffer.concat([LOCKED, iv, c.getAuthTag(), ct]);
+};
+const unlock = (token, buf) => {
+  if (!buf.subarray(0, 4).equals(LOCKED)) throw new Error("not locked");
+  const d = createDecipheriv("aes-256-gcm", keyFor(token), buf.subarray(4, 16));
+  d.setAuthTag(buf.subarray(16, 32));
+  return Buffer.concat([d.update(buf.subarray(32)), d.final()]);
 };
 
 const etagOf = (buf) => `"${createHash("sha256").update(buf).digest("hex").slice(0, 32)}"`;
 
-export function makeServer({ root, now = () => Date.now(), trustProxy = true }) {
+export function makeServer({ root, check, now = () => Date.now(), trustProxy = true }) {
+  if (typeof check !== "function") throw new Error("the server needs a bank checker");
   const locks = new Map();
   const hits = new Map();
   const births = new Map();
@@ -45,6 +62,7 @@ export function makeServer({ root, now = () => Date.now(), trustProxy = true }) 
     }
     list.push(t);
     map.set(key, list);
+    if (map.size > 50_000) map.clear();
     return false;
   };
 
@@ -66,8 +84,9 @@ export function makeServer({ root, now = () => Date.now(), trustProxy = true }) 
     const isBuf = Buffer.isBuffer(body);
     const data = body === undefined ? "" : isBuf ? body : JSON.stringify(body);
     res.writeHead(status, {
-      "content-type": isBuf ? "application/octet-stream" : "application/json",
+      "content-type": "application/json",
       "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
       "access-control-allow-origin": "*",
       "access-control-expose-headers": "etag",
       ...headers,
@@ -101,20 +120,20 @@ export function makeServer({ root, now = () => Date.now(), trustProxy = true }) 
       });
     }
     const url = new URL(req.url ?? "/", "http://x");
-    if (url.pathname === "/v1/ping") return send(res, 200, { app: "eff1gy-arca", v: 1 });
+    if (url.pathname === "/v1/ping") return send(res, 200, { app: "eff1gy-arca", v: 2 });
     if (tooMany(hits, ipOf(req), LIMITS.perMinute, 60_000)) return send(res, 429, { error: "slow down" });
 
-    const id = accountOf(req);
-    if (!id) return send(res, 401, { error: "no account" });
-    const dir = dirOf(id);
+    const who = accountOf(req);
+    if (!who) return send(res, 401, { error: "no account" });
+    const dir = dirOf(who.id);
 
     if (url.pathname === "/v1/blobs" && req.method === "GET") {
-      const meta = await metaOf(id);
+      const meta = await metaOf(who.id);
       return send(res, 200, { blobs: Object.entries(meta?.blobs ?? {}).map(([name, b]) => ({ name, ...b })) });
     }
 
     if (url.pathname === "/v1/account" && req.method === "DELETE") {
-      await locked(id, () => rm(dir, { recursive: true, force: true }));
+      await locked(who.id, () => rm(dir, { recursive: true, force: true }));
       return send(res, 200, { ok: true });
     }
 
@@ -124,15 +143,15 @@ export function makeServer({ root, now = () => Date.now(), trustProxy = true }) 
     const file = join(dir, `${name}.bin`);
 
     if (req.method === "GET") {
-      const meta = await metaOf(id);
+      const meta = await metaOf(who.id);
       const b = meta?.blobs?.[name];
       if (!b) return send(res, 404, { error: "not found" });
-      return send(res, 200, await readFile(file), { etag: b.etag });
+      return send(res, 200, unlock(who.token, await readFile(file)), { etag: b.etag });
     }
 
     if (req.method === "DELETE") {
-      return locked(id, async () => {
-        const meta = await metaOf(id);
+      return locked(who.id, async () => {
+        const meta = await metaOf(who.id);
         if (!meta?.blobs?.[name]) return send(res, 404, { error: "not found" });
         delete meta.blobs[name];
         await rm(file, { force: true });
@@ -144,44 +163,38 @@ export function makeServer({ root, now = () => Date.now(), trustProxy = true }) 
     if (req.method === "PUT") {
       if (Number(req.headers["content-length"] ?? 0) > LIMITS.blob) return send(res, 413, { error: "too big" }, { connection: "close" });
       const body = await readBody(req, LIMITS.blob);
-      if (body.length < 32 || !body.subarray(0, 4).equals(MAGIC)) return send(res, 400, { error: "that isn't an encrypted arca file" });
-      return locked(id, async () => {
-        const meta = (await metaOf(id)) ?? { blobs: {} };
+      // nothing gets stored unless every slot decodes as a real pokemon
+      const checked = await check(body);
+      if (checked.error) return send(res, 400, { error: checked.error });
+      const clean = Buffer.from(checked.json);
+      return locked(who.id, async () => {
+        const meta = (await metaOf(who.id)) ?? { blobs: {} };
         const isNew = !Object.keys(meta.blobs).length;
         const cur = meta.blobs[name];
         const ifMatch = req.headers["if-match"];
         if (ifMatch && ifMatch !== cur?.etag) return send(res, 412, { error: "changed somewhere else", etag: cur?.etag ?? null });
         if (req.headers["if-none-match"] === "*" && cur) return send(res, 412, { error: "already there", etag: cur.etag });
-        const used = Object.entries(meta.blobs).reduce((n, [k, b]) => n + (k === name ? 0 : b.size), 0);
-        if (used + body.length > LIMITS.account) return send(res, 507, { error: "this account is full" });
         if (isNew) {
           const disk = await statfs(root);
           if (disk.bavail * disk.bsize < LIMITS.freeDisk) return send(res, 507, { error: "the server is full right now" });
           if (tooMany(births, ipOf(req), LIMITS.newPerHour, 3_600_000)) return send(res, 429, { error: "too many new accounts from here, try later" });
         }
         await mkdir(dir, { recursive: true });
-        await writeAtomic(file, body);
-        const etag = etagOf(body);
-        meta.blobs[name] = { etag, size: body.length, at: new Date(now()).toISOString() };
+        const etag = etagOf(clean);
+        await writeAtomic(file, lock(who.token, clean));
+        meta.blobs[name] = { etag, size: clean.length, count: checked.count, at: new Date(now()).toISOString() };
         await writeAtomic(join(dir, "meta.json"), JSON.stringify(meta));
-        return send(res, 200, { etag });
+        return send(res, 200, { etag, count: checked.count });
       });
     }
 
     return send(res, 405, { error: "nope" });
   }
 
-  return createServer((req, res) => {
+  return createServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, (req, res) => {
     handle(req, res).catch((e) => {
       if (!res.headersSent) send(res, e?.status ?? 500, { error: e?.status === 413 ? "too big" : "server error" });
       else res.destroy();
     });
   });
-}
-
-if (process.argv[1]?.endsWith("arca-server.mjs")) {
-  const root = process.env.ARCA_DATA ?? "/var/lib/arca";
-  await mkdir(root, { recursive: true });
-  const port = Number(process.env.ARCA_PORT ?? 3100);
-  makeServer({ root }).listen(port, process.env.ARCA_HOST ?? "127.0.0.1", () => console.log(`arca cloud on ${port}`));
 }

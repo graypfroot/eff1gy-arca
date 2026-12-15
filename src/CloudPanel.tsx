@@ -84,7 +84,7 @@ export function CloudPanel({ number, status, busy, onStart, onJoin, onBackup, on
           </>
         ) : (
           <>
-            <p className="muted">Your bank gets encrypted on this PC before it's uploaded. No email, no password, just a number only you have.</p>
+            <p className="muted">No email, no password, just a number only you have. The server only takes real Pokémon and locks your bank so nothing opens it without that number.</p>
             <button className="btn primary lg" disabled={busy} onClick={onStart}>Turn on cloud backup</button>
             <div className="join">
               <input placeholder="Already have a number? Type it here" value={typed} onChange={(e) => setTyped(e.target.value)} spellCheck={false} />

@@ -25,6 +25,15 @@ Windows and Linux update themselves, Arca shows a restart button when a new one 
 - the bank lives on your PC and keeps the last 30 versions as backups. cloud comes later
 - a Pokemon you take out stays in the bank file until the save it went into is written, so closing early never loses one
 
+## Cloud backup
+
+Hit Cloud and turn it on. Arca gives you a 24-character account number, and that number is your whole login. No email, no password, nothing about you.
+
+- the number never leaves your PC. Arca turns it into a login key, and the server only keeps a scrambled version of that
+- the server only takes real Arca banks. Every Pokemon gets opened with Eff1gy's own code and checked before anything is stored, so nothing that isn't Pokemon can go in
+- banks are locked on disk with a key only your number can make
+- lose the number and the cloud copy is gone for good. The bank on your PC is still fine
+
 ## Running it
 
 ```
