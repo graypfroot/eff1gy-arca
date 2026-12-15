@@ -2,12 +2,24 @@ const { app, BrowserWindow, dialog, ipcMain, shell } = require("electron");
 const fs = require("node:fs");
 const { makeSaves, keep, writeSafe } = require("./saves.cjs");
 const path = require("node:path");
+const link = require("../eff1gy/electron/link.cjs");
+const { findSaves } = require("../eff1gy/electron/emulators.cjs");
 
 const DEV = process.argv.includes("--dev");
 const MAX_SAVE = 64 * 1024 * 1024;
 let win = null;
 let dirty = false;
 let saves = null;
+const readable = new Set();
+const folders = new Set();
+const savesOf = () => (saves ??= makeSaves(path.join(home(), "save-backups")));
+
+function readPicked(file) {
+  if (fs.statSync(file).size > MAX_SAVE) throw new Error("File is too large to be a save");
+  const data = fs.readFileSync(file);
+  savesOf().remember(file, data);
+  return { path: file, name: path.basename(file), data: new Uint8Array(data) };
+}
 
 const home = () => app.getPath("userData");
 const bankFile = () => path.join(home(), "bank.arca");
@@ -26,13 +38,33 @@ ipcMain.handle("save:open", async () => {
   const r = await dialog.showOpenDialog(win, { properties: ["openFile"], filters: [{ name: "Save files", extensions: ["sav", "dat", "bin", "main", "dsv", "srm", "*"] }] });
   const file = r.canceled ? null : r.filePaths[0];
   if (!file) return null;
-  if (fs.statSync(file).size > MAX_SAVE) throw new Error("File is too large to be a save");
-  const data = fs.readFileSync(file);
-  (saves ??= makeSaves(path.join(home(), "save-backups"))).remember(file, data);
-  return { path: file, name: path.basename(file), data: new Uint8Array(data) };
+  readable.add(file);
+  return readPicked(file);
 });
 
-ipcMain.handle("save:write", (_e, file, data) => (saves ??= makeSaves(path.join(home(), "save-backups"))).write(file, data));
+ipcMain.handle("save:write", (_e, file, data) => savesOf().write(file, data));
+
+// emulator saves and console saves come through the same code eff1gy uses
+ipcMain.handle("emu:scan", async (_e, extra) => {
+  const dirs = Array.isArray(extra) ? extra.map(String).filter((d) => folders.has(d)) : [];
+  const found = await findSaves({ home: app.getPath("home"), appData: app.getPath("appData"), extra: dirs });
+  for (const f of found) readable.add(f.path);
+  return found;
+});
+ipcMain.handle("emu:folder", async () => {
+  const r = await dialog.showOpenDialog(win, { properties: ["openDirectory"] });
+  const dir = r.canceled ? null : r.filePaths[0];
+  if (dir) folders.add(dir);
+  return dir ?? null;
+});
+ipcMain.handle("file:read", (_e, file) => {
+  if (typeof file !== "string" || !readable.has(file)) throw new Error("Arca can only open saves you picked");
+  return readPicked(file);
+});
+ipcMain.handle("link:find", (_e, hosts) => link.find({ hosts: Array.isArray(hosts) ? hosts.map(String) : [] }));
+ipcMain.handle("link:list", (_e, host, port, code) => link.list(String(host), Number(port), String(code ?? "")));
+ipcMain.handle("link:get", async (_e, host, port, id, media, code) => new Uint8Array(await link.get(String(host), Number(port), String(id), Number(media), String(code ?? ""))));
+ipcMain.handle("link:put", (_e, host, port, id, media, data, code) => link.put(String(host), Number(port), String(id), Number(media), Buffer.from(data), String(code ?? "")));
 
 ipcMain.handle("app:folder", () => home());
 ipcMain.on("app:dirty", (_e, on) => {

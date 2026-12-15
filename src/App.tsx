@@ -5,6 +5,8 @@ import { Sprite } from "../eff1gy/src/components/Sprite";
 import { formName } from "../eff1gy/src/components/Storage";
 import { count, deposit, move, newBank, PER_BOX, readBank, rebuild, settle, withdraw, writeBank, type Bank, type Entry, type Spot } from "./bank";
 import { CloudPanel, SaveYourNumber } from "./CloudPanel";
+import { OpenDialog } from "./OpenDialog";
+import type { LinkTarget } from "../eff1gy/src/components/ConsoleSaves";
 import { cloud, Conflict, keysFor, newNumber, type Keys } from "./cloud";
 import { host, type CloudLink, type Opened } from "./host";
 import logo from "../assets/logo.png";
@@ -45,6 +47,7 @@ export function App() {
   const [showCloud, setShowCloud] = useState(false);
   const [fresh, setFresh] = useState<string | null>(null);
   const [conflict, setConflict] = useState<string | null>(null);
+  const [showOpen, setShowOpen] = useState(false);
   const drag = useRef<Drag>(null);
   const backedRev = useRef(0);
   const writing = useRef(Promise.resolve());
@@ -153,26 +156,42 @@ export function App() {
     }
   }, [bank, takeCloud, linkTo]);
 
-  const open = useCallback(async () => {
-    if (dirty && !window.confirm(`${file?.name} has changes that aren't saved. Open another save anyway?`)) return;
+  const openFrom = useCallback(async (get: () => Promise<Opened | null>) => {
     try {
-      const got = await host.openSave();
+      const got = await get();
       if (!got) return;
       const s = await openSave(got.data, got.name);
       setSave(s);
       setFile(got);
       setSaveBox(Math.min(s.currentBox, s.boxes.length - 1));
       setDirty(false);
+      setShowOpen(false);
     } catch (e) {
       say(said(e), true);
     }
-  }, [dirty, file, say]);
+  }, [say]);
+
+  const open = useCallback(async () => {
+    if (dirty && !window.confirm(`${file?.name} has changes that aren't saved. Open another save anyway?`)) return;
+    if (host.desktop) setShowOpen(true);
+    else await openFrom(() => host.openSave());
+  }, [dirty, file, openFrom]);
+
+  const openLink = useCallback((t: LinkTarget) => openFrom(async () => ({ path: "", name: `${t.game} on your ${t.console}`, data: await host.linkGet(t), link: t })), [openFrom]);
 
   const write = useCallback(async () => {
     if (!save || !file || !bank) return;
     try {
       const bytes = save.export();
-      await host.writeSave(file, bytes);
+      if (file.link) {
+        // someone may have played and saved on the console since, don't wipe that
+        const now = await host.linkGet(file.link);
+        if (now.length !== file.data.length || now.some((b, i) => b !== file.data[i])) {
+          throw new Error("This save changed on the console after Arca opened it. Nothing was written. Open it again to pick up the new version.");
+        }
+        await host.linkPut(file.link, bytes);
+        setFile({ ...file, data: bytes });
+      } else await host.writeSave(file, bytes);
       setSave(await openSave(bytes, file.name));
       setDirty(false);
       settle(bank);
@@ -259,6 +278,14 @@ export function App() {
             void linkTo({ number: n, etag: null }).then(() => setBankRev((r) => r + 1));
             setCloudNote("Turning on, first backup in a few seconds");
           }}
+        />
+      )}
+      {showOpen && (
+        <OpenDialog
+          onFile={() => void openFrom(() => host.openSave())}
+          onLink={(t) => void openLink(t)}
+          onEmu={(p) => void openFrom(() => host.readFound(p))}
+          onClose={() => setShowOpen(false)}
         />
       )}
       {showCloud && !fresh && (

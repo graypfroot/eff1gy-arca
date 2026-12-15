@@ -1,5 +1,17 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
+// the same names eff1gy's console and emulator pickers already call
+contextBridge.exposeInMainWorld("desktop", {
+  platform: process.platform,
+  read: (file) => ipcRenderer.invoke("file:read", file),
+  scanEmulators: (extra) => ipcRenderer.invoke("emu:scan", extra),
+  pickFolder: () => ipcRenderer.invoke("emu:folder"),
+  linkFind: (hosts) => ipcRenderer.invoke("link:find", hosts),
+  linkList: (host, port, code) => ipcRenderer.invoke("link:list", host, port, code),
+  linkGet: (host, port, id, media, code) => ipcRenderer.invoke("link:get", host, port, id, media, code),
+  linkPut: (host, port, id, media, data, code) => ipcRenderer.invoke("link:put", host, port, id, media, data, code),
+});
+
 contextBridge.exposeInMainWorld("arca", {
   loadBank: () => ipcRenderer.invoke("bank:load"),
   saveBank: (text) => ipcRenderer.invoke("bank:save", text),

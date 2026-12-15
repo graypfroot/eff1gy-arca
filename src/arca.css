@@ -40,3 +40,9 @@
 .btn.danger-solid { background: #ff2a2a; border-color: transparent; color: #fff; font-weight: 800; }
 .btn.danger-solid:disabled { background: #5a1a1a; color: #c99; }
 @keyframes loud-pulse { from { box-shadow: 0 0 0 6px rgba(255, 42, 42, 0.2), 0 0 40px rgba(255, 42, 42, 0.35); } to { box-shadow: 0 0 0 10px rgba(255, 42, 42, 0.35), 0 0 90px rgba(255, 42, 42, 0.6); } }
+.open-dialog { width: 760px; max-height: calc(100% - 60px); align-items: stretch; text-align: left; overflow: auto; }
+.open-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.open-head .btn { display: inline-flex; align-items: center; gap: 7px; }
+.open-lists { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.open-dialog > .btn.ghost { align-self: center; }
+@media (max-width: 820px) { .open-lists { grid-template-columns: 1fr; } }
