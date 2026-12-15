@@ -2,8 +2,6 @@
 
 [![downloads](https://img.shields.io/github/downloads/graypfroot/eff1gy-arca/total?label=downloads)](https://github.com/graypfroot/eff1gy-arca/releases) [![latest downloads](https://img.shields.io/github/downloads/graypfroot/eff1gy-arca/latest/total?label=latest%20release%20downloads)](https://github.com/graypfroot/eff1gy-arca/releases/latest) [![release](https://img.shields.io/github/v/release/graypfroot/eff1gy-arca?label=version)](https://github.com/graypfroot/eff1gy-arca/releases/latest) [![release date](https://img.shields.io/github/release-date/graypfroot/eff1gy-arca?label=released)](https://github.com/graypfroot/eff1gy-arca/releases/latest) [![stars](https://img.shields.io/github/stars/graypfroot/eff1gy-arca?style=flat)](https://github.com/graypfroot/eff1gy-arca/stargazers) [![forks](https://img.shields.io/github/forks/graypfroot/eff1gy-arca?style=flat)](https://github.com/graypfroot/eff1gy-arca/forks) [![watchers](https://img.shields.io/github/watchers/graypfroot/eff1gy-arca?style=flat)](https://github.com/graypfroot/eff1gy-arca/watchers) [![issues](https://img.shields.io/github/issues/graypfroot/eff1gy-arca)](https://github.com/graypfroot/eff1gy-arca/issues) [![closed issues](https://img.shields.io/github/issues-closed/graypfroot/eff1gy-arca)](https://github.com/graypfroot/eff1gy-arca/issues?q=is%3Aclosed) [![last commit](https://img.shields.io/github/last-commit/graypfroot/eff1gy-arca)](https://github.com/graypfroot/eff1gy-arca/commits/main) [![commits](https://img.shields.io/github/commit-activity/m/graypfroot/eff1gy-arca)](https://github.com/graypfroot/eff1gy-arca/commits/main) [![license](https://img.shields.io/github/license/graypfroot/eff1gy-arca)](https://github.com/graypfroot/eff1gy-arca/blob/main/LICENSE) [![language](https://img.shields.io/github/languages/top/graypfroot/eff1gy-arca)](https://github.com/graypfroot/eff1gy-arca) [![repo size](https://img.shields.io/github/repo-size/graypfroot/eff1gy-arca)](https://github.com/graypfroot/eff1gy-arca)
 
-<img src="assets/logo.png" width="160" alt="arca's banker">
-
 *the bank.*
 
 this is a direct counter to pokemon bank and pokemon home. bank charged you every year, only ran on a 3ds, and since the eshop closed you can't even get it unless you already had it, or you've got cfw and go digging, and even that's a whole chore. home wants a nintendo account, holds 30 pokemon unless you pay for premium, and anything from the 3ds games goes in one way and never comes back out. both make you jump through hoops and pull your hair out just to move your pokemon around. arca is free, there's no account, and it moves them whichever way you want.
@@ -68,6 +66,6 @@ the save code comes straight from eff1gy (it's a submodule), so both read saves 
 
 ## credits
 
-the banker is from bob's burgers, © fox. fan project, nothing here is for sale.
+the banker on arca's icon is from bob's burgers, © fox. fan project, nothing here is for sale.
 
 gpl-3.0, same as eff1gy.
