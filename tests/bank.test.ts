@@ -131,6 +131,22 @@ describe("withdrawing", () => {
     expect(bank.held).toEqual([]);
   });
 
+  it("doesn't duplicate a deposit that went back into the save before it was dropped, even when full", async () => {
+    const e = await open("e");
+    const bank = newBank();
+    const came = deposit(bank, e, mon(e, 25), { box: 0, slot: 0 }) as Entry;
+    withdraw(bank, { box: 0, slot: 0 });
+    const filler = { ...came };
+    for (const box of bank.boxes) box.slots = box.slots.map(() => ({ ...filler, id: Math.random().toString(36) }));
+    const before = count(bank);
+    unplace(bank, new Set([came.id]));
+    release(bank, new Map([[came.id, { box: 0, slot: 0 }]]));
+    expect(rehome(bank)).toBe(0);
+    expect(count(bank)).toBe(before);
+    expect(bank.held).toEqual([]);
+    expect(bank.boxes.flatMap((b) => b.slots).some((x) => x?.id === came.id)).toBe(false);
+  });
+
   it("never drops a held pokemon when the bank is full, it waits for room", async () => {
     const e = await open("e");
     const bank = newBank();

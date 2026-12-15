@@ -103,6 +103,7 @@ export function release(bank: Bank, back: Map<string, Spot>) {
 // deposits from a save that was never written are still in that save, so they leave the bank again
 export function unplace(bank: Bank, ids: Set<string>) {
   for (const box of bank.boxes) box.slots = box.slots.map((e) => (e && ids.has(e.id) ? null : e));
+  bank.held = (bank.held ?? []).filter((e) => !ids.has(e.id));
 }
 
 // held pokemon that don't belong to an open save go back into the boxes as soon as there's room
