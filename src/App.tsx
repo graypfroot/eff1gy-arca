@@ -171,7 +171,12 @@ export function App() {
   const backup = useCallback(async (overwrite?: string | null) => {
     const bank = bankRef.current;
     if (!bank || !link || !keys) return;
-    const text = writeBank(bank);
+    // the cloud only gets what's settled, anything waiting on an unwritten save stays on this pc until that save is written
+    const view = JSON.parse(writeBank(bank)) as Bank;
+    delete view.pending;
+    unplace(view, session.current.placed);
+    release(view, session.current.held);
+    const text = writeBank(view);
     const data = new TextEncoder().encode(text);
     if (data.length > 15 * 1024 * 1024) return setCloudNote("The bank is too big to back up right now");
     setCloudBusy(true);
@@ -392,6 +397,7 @@ export function App() {
     saving.current = true;
     const held = new Set(session.current.held.keys());
     const placed = new Set(session.current.placed);
+    let started = false;
     try {
       // everything this save sent to the bank or took from it has to still be there, or the write would lose it
       const inBank = new Set(bank.boxes.flatMap((b) => b.slots).map((e) => e?.id));
@@ -409,9 +415,13 @@ export function App() {
         if (now.length !== file.data.length || now.some((b, i) => b !== file.data[i])) {
           throw new Error("This save changed on the console after Arca opened it. Nothing was written. Open it again to pick up the new version.");
         }
+        started = true;
         await host.linkPut(file.link, bytes);
         setFile({ ...file, data: bytes });
-      } else await host.writeSave(file, bytes);
+      } else {
+        started = true;
+        await host.writeSave(file, bytes);
+      }
       setSave(await openSave(bytes, file.name));
       setDirty(false);
       settle(bank, held);
@@ -421,6 +431,11 @@ export function App() {
       if (await keepBank(bank)) say(host.desktop ? `Saved ${file.name}` : `Downloaded ${file.name}`);
       else say(`Saved ${file.name}, but Arca couldn't update its own bank file. It sorts itself out next time Arca starts.`, true);
     } catch (e) {
+      // the game file was never touched, so a restart shouldn't wonder whether it was
+      if (!started && commit.current) {
+        commit.current = null;
+        void keepBank(bank);
+      }
       say(`Couldn't save: ${said(e)}`, true);
     } finally {
       saving.current = false;
@@ -491,9 +506,13 @@ export function App() {
       left++;
     }
     const gone: Loc[] = [];
+    let full = false;
     for (const loc of can) {
-      const at = free(bank, { box: bankBox, slot: 0 });
-      if (!at) break;
+      const at = free(bank, { box: bankBox, slot: 0 }) ?? free(bank);
+      if (!at) {
+        full = true;
+        break;
+      }
       const got = deposit(bank, save, save.get(loc)!, at);
       if ("error" in got) {
         left++;
@@ -505,10 +524,10 @@ export function App() {
     // gen 1 and 2 boxes close up the gap when one leaves, so clear from the back
     for (const loc of gone.reverse()) save.set(loc, null);
     const moved = gone.length;
-    if (!moved) return say(left ? "Nothing could move" : "Nothing to move", !!left);
+    if (!moved) return say(full ? "Arca is full" : left ? "Nothing could move" : "Nothing to move", full || !!left);
     setDirty(true);
     keepBank(bank);
-    say(`Moved ${moved} into Arca${left ? `, ${left} stayed` : ""}`);
+    say(`Moved ${moved} into Arca${left ? `, ${left} stayed` : ""}${full ? ". Arca is full now" : ""}`, full);
   }, [save, party, saveBox, bankBox, keepBank, say, busy]);
 
   const allToSave = useCallback(() => {
