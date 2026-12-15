@@ -225,3 +225,41 @@ describe("eggs in the cloud", () => {
     expect(got.bank.boxes[0].slots[1]?.egg).toBeUndefined();
   });
 });
+
+describe("trade receipts", () => {
+  const rid = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+  const put = (token: string, body: string, etag: string | null, receipt?: string) =>
+    fetch(`${base}/v1/blobs/bank`, { method: "PUT", body, headers: { authorization: `Bearer ${token}`, ...(etag ? { "if-match": etag } : { "if-none-match": "*" }), ...(receipt ? { "x-arca-receipt": receipt } : {}) } });
+  const landed = async (token: string, receipt: string) => {
+    const res = await fetch(`${base}/v1/receipts/${receipt}`, { headers: { authorization: `Bearer ${token}` } });
+    return res.status === 200 ? ((await res.json()) as { landed: boolean }).landed : res.status;
+  };
+
+  it("remembers an upload that landed and never one that got turned down", async () => {
+    const { token } = await keysFor(newNumber());
+    const body = writeBank(await bankWith("e"));
+    const first = rid();
+    const res = await put(token, body, null, first);
+    expect(res.status).toBe(200);
+    const { etag } = (await res.json()) as { etag: string };
+    const refused = rid();
+    expect((await put(token, body, '"stale"', refused)).status).toBe(412);
+    const plain = await put(token, writeBank(await bankWith("e", "frlg")), etag);
+    expect(plain.status).toBe(200);
+    expect(await landed(token, first)).toBe(true);
+    expect(await landed(token, refused)).toBe(false);
+    expect(await landed(token, rid())).toBe(false);
+  });
+
+  it("only answers the bank's owner, and only for well formed receipts", async () => {
+    const mine = (await keysFor(newNumber())).token;
+    const theirs = (await keysFor(newNumber())).token;
+    const receipt = rid();
+    expect((await put(mine, writeBank(await bankWith("e")), null, receipt)).status).toBe(200);
+    expect(await landed(mine, receipt)).toBe(true);
+    expect(await landed(theirs, receipt)).toBe(false);
+    expect(await landed(mine, "nope")).toBe(400);
+    expect((await put(mine, writeBank(await bankWith("e")), null, "../../etc")).status).toBe(400);
+    expect((await fetch(`${base}/v1/receipts/${receipt}`)).status).toBe(401);
+  });
+});

@@ -45,6 +45,7 @@ on a second pc, type the same number and arca keeps both in sync. it grabs the n
 - the server only takes real arca banks. every pokemon gets opened with eff1gy's own code and checked before anything's stored, so nothing that isn't pokemon gets in
 - banks are locked on disk with a key only your number can make
 - lose the number and the cloud copy is gone for good. the bank on your pc is still fine
+- when [bytte](https://github.com/graypfroot/eff1gy-bytte) trades with your bank, the server also keeps the last 200 trade receipts next to it. they're just random ids, so bytte can ask whether an upload landed when the connection dropped
 
 ## the other apps
 

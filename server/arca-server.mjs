@@ -17,6 +17,10 @@ export const LIMITS = {
   roomDone: 60 * 60_000,
 };
 const NAME = /^bank$/;
+// a trade from bytte sends a random id with its upload. the server writes it down in the same step as the bank, so later
+// "did my upload land?" has a sure answer, whatever other pcs did to the bank since
+const RECEIPT = /^[0-9a-f]{24}$/;
+const RECEIPTS_KEPT = 200;
 const LOCKED = Buffer.from("ARC2");
 
 // the server only ever sees a token made from the account number and only keeps a hash of it
@@ -220,12 +224,12 @@ export function makeServer({ root, check, checkEntry, now = () => Date.now(), tr
     if (req.method === "OPTIONS") {
       return send(res, 204, undefined, {
         "access-control-allow-methods": "GET, PUT, POST, DELETE, OPTIONS",
-        "access-control-allow-headers": "authorization, content-type, if-match, if-none-match",
+        "access-control-allow-headers": "authorization, content-type, if-match, if-none-match, x-arca-receipt",
         "access-control-max-age": "86400",
       });
     }
     const url = new URL(req.url ?? "/", "http://x");
-    if (url.pathname === "/v1/ping") return send(res, 200, { app: "eff1gy-arca", v: 3, trades: typeof checkEntry === "function" });
+    if (url.pathname === "/v1/ping") return send(res, 200, { app: "eff1gy-arca", v: 4, trades: typeof checkEntry === "function", receipts: true });
     if (tooMany(hits, ipOf(req), LIMITS.perMinute, 60_000)) return send(res, 429, { error: "slow down" });
     if (url.pathname === "/v1/trades" || url.pathname.startsWith("/v1/trades/")) return trades(req, res, url);
 
@@ -241,6 +245,16 @@ export function makeServer({ root, check, checkEntry, now = () => Date.now(), tr
     if (url.pathname === "/v1/account" && req.method === "DELETE") {
       await locked(who.id, () => rm(dir, { recursive: true, force: true }));
       return send(res, 200, { ok: true });
+    }
+
+    const r = /^\/v1\/receipts\/([^/]+)$/.exec(url.pathname);
+    if (r && req.method === "GET") {
+      if (!RECEIPT.test(r[1])) return send(res, 400, { error: "bad receipt" });
+      // behind the same lock as uploads, so an upload that already got here is answered for
+      return locked(who.id, async () => {
+        const meta = await metaOf(who.id);
+        return send(res, 200, { landed: !!meta?.receipts?.some((x) => x.id === r[1]) });
+      });
     }
 
     const m = /^\/v1\/blobs\/([^/]+)$/.exec(url.pathname);
@@ -267,6 +281,8 @@ export function makeServer({ root, check, checkEntry, now = () => Date.now(), tr
     }
 
     if (req.method === "PUT") {
+      const receipt = req.headers["x-arca-receipt"];
+      if (receipt !== undefined && !RECEIPT.test(receipt)) return send(res, 400, { error: "bad receipt" });
       if (Number(req.headers["content-length"] ?? 0) > LIMITS.blob) return send(res, 413, { error: "too big" }, { connection: "close" });
       const body = await readBody(req, LIMITS.blob);
       // nothing gets stored unless every slot decodes as a real pokemon
@@ -289,6 +305,7 @@ export function makeServer({ root, check, checkEntry, now = () => Date.now(), tr
         const etag = etagOf(clean);
         await writeAtomic(file, lock(who.token, clean));
         meta.blobs[name] = { etag, size: clean.length, count: checked.count, at: new Date(now()).toISOString() };
+        if (receipt) meta.receipts = [...(meta.receipts ?? []).filter((x) => x.id !== receipt), { id: receipt, at: new Date(now()).toISOString() }].slice(-RECEIPTS_KEPT);
         await writeAtomic(join(dir, "meta.json"), JSON.stringify(meta));
         return send(res, 200, { etag, count: checked.count });
       });
