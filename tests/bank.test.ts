@@ -1,0 +1,112 @@
+import { describe, expect, it } from "vitest";
+import { openSave, type SaveFile } from "../eff1gy/src/lib";
+import { BUILDERS } from "../eff1gy/tests/all-fixtures";
+import { count, deposit, free, move, newBank, readBank, rebuild, settle, withdraw, writeBank, type Entry } from "../src/bank";
+
+const open = (kind: string) => openSave(BUILDERS[kind](), `${kind}.sav`);
+
+function mon(s: SaveFile, species: number, level = 40) {
+  const m = s.blank();
+  s.setSpecies(m, species);
+  s.setLevel(m, level);
+  s.setMove(m, 0, 33);
+  m.nickname = s.cleanText("Pal", s.nickLen);
+  m.isNicknamed = true;
+  if (s.gen >= 2) s.setShiny(m, true);
+  m.dirty = true;
+  s.fixup(m);
+  return m;
+}
+
+describe("arca bank", () => {
+  it("starts with 100 empty boxes", () => {
+    const bank = newBank();
+    expect(bank.boxes.length).toBe(100);
+    expect(count(bank)).toBe(0);
+    expect(free(bank)).toEqual({ box: 0, slot: 0 });
+  });
+
+  it("takes a pokemon out of one game and puts it into others", async () => {
+    const e = await open("e");
+    const bank = newBank();
+    const got = deposit(bank, e, mon(e, 25), { box: 0, slot: 0 }) as Entry;
+    expect(got.ext).toBe("pk3");
+    expect(count(bank)).toBe(1);
+    for (const kind of ["frlg", "c", "hgss", "usum", "swsh", "sv", "r"]) {
+      const to = await open(kind);
+      const back = rebuild(got, to);
+      expect(back.mon?.species, kind).toBe(25);
+      expect(back.mon?.level, kind).toBe(40);
+      if (to.gen >= 2) expect(to.isShiny(back.mon!), kind).toBe(true);
+    }
+  });
+
+  it("puts a pokemon back into the same kind of game byte for byte", async () => {
+    const sv = await open("sv");
+    const m = mon(sv, 1000, 70);
+    const bank = newBank();
+    const got = deposit(bank, sv, m, { box: 3, slot: 7 }) as Entry;
+    const other = await open("sv");
+    const back = rebuild(got, other).mon!;
+    expect(other.exportMon(back)).toEqual(sv.exportMon(m));
+  });
+
+  it("survives being written to disk and read back", async () => {
+    const usum = await open("usum");
+    const bank = newBank();
+    deposit(bank, usum, mon(usum, 6), { box: 0, slot: 0 });
+    deposit(bank, usum, mon(usum, 150), { box: 99, slot: 29 });
+    bank.boxes[1].name = "Legends";
+    move(bank, { box: 0, slot: 0 }, { box: 1, slot: 4 });
+    const again = readBank(writeBank(bank));
+    expect(again.boxes[1].name).toBe("Legends");
+    expect(again.boxes[1].slots[4]?.portable.species).toBe(6);
+    expect(again.boxes[99].slots[29]?.portable.species).toBe(150);
+    expect(count(again)).toBe(2);
+    expect(rebuild(again.boxes[1].slots[4]!, await open("swsh")).mon?.species).toBe(6);
+  });
+
+  it("refuses taken spots, unreadable pokemon and junk files", async () => {
+    const e = await open("e");
+    const bank = newBank();
+    deposit(bank, e, mon(e, 25), { box: 0, slot: 0 });
+    expect(deposit(bank, e, mon(e, 26), { box: 0, slot: 0 })).toHaveProperty("error");
+    const bad = e.blank();
+    bad.bad = true;
+    expect(deposit(bank, e, bad, { box: 0, slot: 1 })).toHaveProperty("error");
+    const egg = mon(e, 172);
+    egg.isEgg = true;
+    expect(deposit(bank, e, egg, { box: 0, slot: 2 })).toHaveProperty("error");
+    expect(() => readBank("nope")).toThrow();
+    expect(() => readBank(JSON.stringify({ app: "something else" }))).toThrow();
+    const sneaky = JSON.parse(writeBank(bank));
+    sneaky.boxes[0].slots[1] = { id: 1 };
+    expect(count(readBank(JSON.stringify(sneaky)))).toBe(1);
+  });
+
+  it("says why when a game can't hold it", async () => {
+    const sv = await open("sv");
+    const bank = newBank();
+    const got = deposit(bank, sv, mon(sv, 1000), { box: 0, slot: 0 }) as Entry;
+    const back = rebuild(got, await open("e"));
+    expect(back.mon).toBeNull();
+    expect(back.reason).toMatch(/not in/);
+  });
+});
+
+describe("withdrawing", () => {
+  it("keeps a withdrawn pokemon in the file until the save is written", async () => {
+    const e = await open("e");
+    const bank = newBank();
+    deposit(bank, e, mon(e, 25), { box: 0, slot: 5 });
+    const out = withdraw(bank, { box: 0, slot: 5 });
+    expect(out?.portable.species).toBe(25);
+    expect(count(bank)).toBe(0);
+    const crashed = readBank(writeBank(bank));
+    expect(count(crashed)).toBe(1);
+    expect(crashed.boxes[0].slots[0]?.portable.species).toBe(25);
+    settle(bank);
+    expect(count(readBank(writeBank(bank)))).toBe(0);
+    expect(withdraw(bank, { box: 0, slot: 5 })).toBeNull();
+  });
+});

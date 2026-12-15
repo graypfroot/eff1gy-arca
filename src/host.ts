@@ -1,0 +1,44 @@
+export interface Opened {
+  path: string;
+  name: string;
+  data: Uint8Array;
+}
+
+interface Bridge {
+  loadBank(): Promise<string | null>;
+  saveBank(text: string): Promise<boolean>;
+  openSave(): Promise<Opened | null>;
+  writeSave(file: string, data: Uint8Array): Promise<boolean>;
+}
+
+const bridge = (window as unknown as { arca?: Bridge }).arca;
+const KEY = "eff1gy-arca-bank";
+
+const pick = () =>
+  new Promise<Opened | null>((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.onchange = async () => {
+      const f = input.files?.[0];
+      resolve(f ? { path: "", name: f.name, data: new Uint8Array(await f.arrayBuffer()) } : null);
+    };
+    input.click();
+  });
+
+const download = (name: string, data: Uint8Array) => {
+  const url = URL.createObjectURL(new Blob([data as BlobPart]));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+// the browser build keeps the bank in local storage so the window can be tried without electron
+export const host = {
+  desktop: !!bridge,
+  loadBank: () => (bridge ? bridge.loadBank() : Promise.resolve(localStorage.getItem(KEY))),
+  saveBank: (text: string) => (bridge ? bridge.saveBank(text) : Promise.resolve((localStorage.setItem(KEY, text), true))),
+  openSave: () => (bridge ? bridge.openSave() : pick()),
+  writeSave: (file: Opened, data: Uint8Array) => (bridge && file.path ? bridge.writeSave(file.path, data) : Promise.resolve((download(file.name, data), true))),
+};

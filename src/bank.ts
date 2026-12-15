@@ -1,0 +1,123 @@
+import type { Mon, SaveFile } from "../eff1gy/src/lib/model";
+import { restore, snapshot, type Portable } from "../eff1gy/src/lib/transfer";
+
+export const BOXES = 100;
+export const PER_BOX = 30;
+
+export interface Entry {
+  id: string;
+  ext: string;
+  data: string;
+  game: string;
+  gen: number;
+  added: string;
+  portable: Portable;
+}
+
+export interface BankBox {
+  name: string;
+  slots: (Entry | null)[];
+}
+
+export interface Bank {
+  app: "eff1gy-arca";
+  v: 1;
+  boxes: BankBox[];
+  held?: Entry[];
+}
+
+export interface Spot {
+  box: number;
+  slot: number;
+}
+
+const toB64 = (bytes: Uint8Array) => {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+
+const fromB64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+
+const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+
+export function newBank(): Bank {
+  return { app: "eff1gy-arca", v: 1, boxes: Array.from({ length: BOXES }, (_, i) => ({ name: `Box ${i + 1}`, slots: Array(PER_BOX).fill(null) })) };
+}
+
+export function free(bank: Bank, from: Spot = { box: 0, slot: 0 }): Spot | null {
+  for (let b = from.box; b < bank.boxes.length; b++) {
+    for (let s = b === from.box ? from.slot : 0; s < PER_BOX; s++) if (!bank.boxes[b].slots[s]) return { box: b, slot: s };
+  }
+  return null;
+}
+
+// keeps the exact bytes so it goes back into the same kind of game untouched, and a snapshot for everywhere else
+export function deposit(bank: Bank, save: SaveFile, mon: Mon, at: Spot): Entry | { error: string } {
+  if (bank.boxes[at.box]?.slots[at.slot] !== null) return { error: "That spot in Arca is taken" };
+  if (mon.isEgg) return { error: "Hatch it first, eggs can't go into Arca yet" };
+  const bytes = mon.bad ? null : save.exportMon(mon);
+  const portable = snapshot(save, mon);
+  if (!bytes || !portable) return { error: "That Pokémon could not be read" };
+  const entry: Entry = { id: newId(), ext: save.monExt, data: toB64(bytes), game: save.game, gen: save.gen, added: new Date().toISOString(), portable };
+  bank.boxes[at.box].slots[at.slot] = entry;
+  return entry;
+}
+
+export function rebuild(entry: Entry, to: SaveFile): { mon: Mon | null; reason?: string; dropped: string[] } {
+  if (entry.ext && entry.ext === to.monExt) {
+    const m = to.importMon(fromB64(entry.data));
+    if (m) return { mon: m, dropped: [] };
+  }
+  return restore(to, entry.portable);
+}
+
+// a withdrawn pokemon stays in the file until the save it went into is written, so closing early never loses one
+export function withdraw(bank: Bank, at: Spot): Entry | null {
+  const e = bank.boxes[at.box]?.slots[at.slot] ?? null;
+  if (!e) return null;
+  bank.boxes[at.box].slots[at.slot] = null;
+  (bank.held ??= []).push(e);
+  return e;
+}
+
+export function settle(bank: Bank) {
+  bank.held = [];
+}
+
+export function move(bank: Bank, from: Spot, to: Spot) {
+  const a = bank.boxes[from.box].slots[from.slot];
+  bank.boxes[from.box].slots[from.slot] = bank.boxes[to.box].slots[to.slot];
+  bank.boxes[to.box].slots[to.slot] = a;
+}
+
+const isEntry = (e: unknown): e is Entry => {
+  const x = e as Entry;
+  return !!x && typeof x.id === "string" && typeof x.ext === "string" && typeof x.data === "string" && typeof x.game === "string" && !!x.portable && x.portable.v === 1 && typeof x.portable.species === "number";
+};
+
+export function readBank(text: string): Bank {
+  let raw: Bank;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error("This isn't an Arca bank");
+  }
+  if (raw?.app !== "eff1gy-arca" || raw.v !== 1 || !Array.isArray(raw.boxes)) throw new Error("This isn't an Arca bank");
+  const bank = newBank();
+  raw.boxes.slice(0, BOXES).forEach((box, b) => {
+    if (typeof box?.name === "string") bank.boxes[b].name = box.name.slice(0, 32);
+    (box?.slots ?? []).slice(0, PER_BOX).forEach((e, s) => {
+      if (isEntry(e)) bank.boxes[b].slots[s] = e;
+    });
+  });
+  for (const e of Array.isArray(raw.held) ? raw.held : []) {
+    const at = isEntry(e) ? free(bank) : null;
+    if (at) bank.boxes[at.box].slots[at.slot] = e as Entry;
+  }
+  return bank;
+}
+
+export const writeBank = (bank: Bank) => JSON.stringify(bank);
+
+export const count = (bank: Bank) => bank.boxes.reduce((n, b) => n + b.slots.filter(Boolean).length, 0);

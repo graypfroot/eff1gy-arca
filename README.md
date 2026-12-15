@@ -1,0 +1,34 @@
+# Eff1gy Arca
+
+<img src="assets/logo.png" width="160" alt="Arca's banker">
+
+*the bank.*
+
+Keeps your Pokemon between games. Open a save from any game [Eff1gy](https://github.com/graypfroot/eff1gy) reads, drag Pokemon into Arca, open another save, drag them back out. Any direction works, Emerald into Platinum or Scarlet into Red, as long as the game has that species.
+
+> **Not for competitive play.** Eff1gy does not approve of cheating in competitive games. Do not use genned pokemon in competitive play.
+
+- 100 boxes, 3,000 Pokemon
+- keeps each Pokemon's original data, so putting one back into the same kind of game is exact
+- moving one to another generation brings over everything that game has (moves, item, ball, ability, nature, shininess) and tells you what got left behind
+- the bank lives on your PC and keeps the last 30 versions as backups. cloud comes later
+- a Pokemon you take out stays in the bank file until the save it went into is written, so closing early never loses one
+
+## Running it
+
+```
+git clone --recursive https://github.com/graypfroot/eff1gy-arca
+cd eff1gy-arca
+npm install
+npm run dev
+```
+
+That opens it in the browser. For the desktop app, leave that running and run `npm run app:dev` next to it.
+
+The save code comes straight from Eff1gy (it's a submodule), so both read saves the exact same way.
+
+## Credits
+
+The banker is from Bob's Burgers, © Fox. Fan project, nothing here is for sale.
+
+GPL-3.0, same as Eff1gy.
