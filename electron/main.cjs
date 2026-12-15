@@ -1,29 +1,16 @@
 const { app, BrowserWindow, dialog, ipcMain, shell } = require("electron");
 const fs = require("node:fs");
+const { makeSaves, keep, writeSafe } = require("./saves.cjs");
 const path = require("node:path");
 
 const DEV = process.argv.includes("--dev");
 const MAX_SAVE = 64 * 1024 * 1024;
-const KEEP = 30;
 let win = null;
-const picked = new Set();
+let dirty = false;
+let saves = null;
 
 const home = () => app.getPath("userData");
 const bankFile = () => path.join(home(), "bank.arca");
-const stamp = () => new Date().toISOString().replace(/[:.]/g, "-");
-
-function keep(dir, prefix, data) {
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, `${prefix}${stamp()}`), data);
-  const old = fs.readdirSync(dir).filter((f) => f.startsWith(prefix)).sort();
-  for (const f of old.slice(0, Math.max(0, old.length - KEEP))) fs.rmSync(path.join(dir, f), { force: true });
-}
-
-function writeSafe(file, data) {
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, data);
-  fs.renameSync(tmp, file);
-}
 
 ipcMain.handle("bank:load", () => (fs.existsSync(bankFile()) ? fs.readFileSync(bankFile(), "utf8") : null));
 
@@ -40,18 +27,17 @@ ipcMain.handle("save:open", async () => {
   const file = r.canceled ? null : r.filePaths[0];
   if (!file) return null;
   if (fs.statSync(file).size > MAX_SAVE) throw new Error("File is too large to be a save");
-  picked.add(file);
-  return { path: file, name: path.basename(file), data: new Uint8Array(fs.readFileSync(file)) };
+  const data = fs.readFileSync(file);
+  (saves ??= makeSaves(path.join(home(), "save-backups"))).remember(file, data);
+  return { path: file, name: path.basename(file), data: new Uint8Array(data) };
 });
 
-ipcMain.handle("save:write", (_e, file, data) => {
-  if (!picked.has(file)) throw new Error("Arca can only write saves you opened");
-  if (fs.existsSync(file)) keep(path.join(home(), "save-backups"), `${path.basename(file)}.`, fs.readFileSync(file));
-  writeSafe(file, Buffer.from(data));
-  return true;
-});
+ipcMain.handle("save:write", (_e, file, data) => (saves ??= makeSaves(path.join(home(), "save-backups"))).write(file, data));
 
 ipcMain.handle("app:folder", () => home());
+ipcMain.on("app:dirty", (_e, on) => {
+  dirty = !!on;
+});
 
 const cloudFile = () => path.join(home(), "cloud.json");
 ipcMain.handle("cloud:get", () => {
@@ -107,6 +93,18 @@ function open() {
     autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
+  win.on("close", (e) => {
+    if (!dirty) return;
+    const pick = dialog.showMessageBoxSync(win, {
+      type: "warning",
+      buttons: ["Go back", "Close anyway"],
+      defaultId: 0,
+      cancelId: 0,
+      message: "The save you have open has changes you haven't saved.",
+      detail: "Pokémon you put into Arca will also still be in the save file, and ones you took out go back into Arca. Save first so nothing ends up in two places.",
+    });
+    if (pick === 0) e.preventDefault();
+  });
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://github.com/graypfroot/")) void shell.openExternal(url);
     return { action: "deny" };
@@ -115,8 +113,18 @@ function open() {
   else win.loadFile(path.join(__dirname, "..", "dist", "index.html"));
 }
 
-app.whenReady().then(() => {
-  open();
-  setupUpdater();
-});
+// two copies writing the same bank file would lose pokemon, so the second one just brings the first forward
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  });
+  app.whenReady().then(() => {
+    open();
+    setupUpdater();
+  });
+}
 app.on("window-all-closed", () => app.quit());

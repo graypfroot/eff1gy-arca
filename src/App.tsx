@@ -72,6 +72,7 @@ export function App() {
   }, [say]);
 
   useEffect(() => host.onUpdate(setUpdate), []);
+  useEffect(() => host.setDirty(dirty), [dirty]);
 
   useEffect(() => {
     void host.getCloud().then(setLink);
@@ -309,7 +310,7 @@ export function App() {
       )}
 
       <main className="arca-main">
-        <section className="panel">
+        <section className="arca-panel">
           <div className="panel-head">
             <div className="who">
               <b>{file ? file.name : "No save open"}</b>
@@ -336,7 +337,7 @@ export function App() {
           )}
         </section>
 
-        <section className="panel bank">
+        <section className="arca-panel bank">
           <div className="panel-head">
             <div className="who">
               <b>Arca</b>

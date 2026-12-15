@@ -12,6 +12,7 @@ interface Bridge {
   onUpdate(fn: (info: { version: string; mac?: boolean }) => void): void;
   installUpdate(): Promise<void>;
   getCloud(): Promise<CloudLink | null>;
+  setDirty(on: boolean): void;
   setCloud(value: CloudLink | null): Promise<boolean>;
 }
 
@@ -52,6 +53,10 @@ export const host = {
   openSave: () => (bridge ? bridge.openSave() : pick()),
   onUpdate: (fn: (info: { version: string; mac?: boolean }) => void) => bridge?.onUpdate(fn),
   installUpdate: () => bridge?.installUpdate(),
+  setDirty: (on: boolean) => {
+    if (bridge) bridge.setDirty(on);
+    else window.onbeforeunload = on ? (e) => e.preventDefault() : null;
+  },
   getCloud: async (): Promise<CloudLink | null> => (bridge ? bridge.getCloud() : JSON.parse(localStorage.getItem(CLOUD_KEY) ?? "null")),
   setCloud: (value: CloudLink | null) =>
     bridge ? bridge.setCloud(value) : Promise.resolve((value ? localStorage.setItem(CLOUD_KEY, JSON.stringify(value)) : localStorage.removeItem(CLOUD_KEY), true)),

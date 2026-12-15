@@ -5,8 +5,8 @@
 .arca-top .count { color: var(--text-3); }
 .arca-top .grow { flex: 1; }
 .arca-main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 14px; overflow: auto; }
-.panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
-.panel.bank { background: linear-gradient(180deg, var(--accent-soft), transparent 40%), var(--surface); }
+.arca-panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.arca-panel.bank { background: linear-gradient(180deg, var(--accent-soft), transparent 40%), var(--surface); }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 36px; }
 .who { display: flex; flex-direction: column; min-width: 0; }
 .who b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
