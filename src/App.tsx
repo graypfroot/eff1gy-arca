@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { openSave, type Loc, type Mon, type SaveFile } from "../eff1gy/src/lib";
+import { openSave, PARTY, type Loc, type Mon, type SaveFile } from "../eff1gy/src/lib";
 import { Icon } from "../eff1gy/src/components/Icon";
 import { Sprite } from "../eff1gy/src/components/Sprite";
 import { formName } from "../eff1gy/src/components/Storage";
-import { count, deposit, move, newBank, PER_BOX, readBank, rebuild, settle, withdraw, writeBank, type Bank, type Entry, type Spot } from "./bank";
+import { count, deposit, free, move, newBank, PER_BOX, readBank, rebuild, settle, withdraw, writeBank, type Bank, type Entry, type Spot } from "./bank";
 import { CloudPanel, SaveYourNumber } from "./CloudPanel";
 import { OpenDialog } from "./OpenDialog";
 import { BoxPicker, EntryCard, hits, matches } from "./BankTools";
@@ -44,6 +44,7 @@ export function App() {
   const [query, setQuery] = useState("");
   const [showBoxes, setShowBoxes] = useState(false);
   const [picked, setPicked] = useState<Spot | null>(null);
+  const [party, setParty] = useState(false);
   const [update, setUpdate] = useState<{ version: string; mac?: boolean } | null>(null);
   const [bankRev, setBankRev] = useState(0);
   const [link, setLink] = useState<CloudLink | null>(null);
@@ -248,6 +249,7 @@ export function App() {
     if (d.from === "save" && target.to === "bank") {
       const m = save.get(d.loc);
       if (!m) return;
+      if (!save.canClear(d.loc)) return say("Your party needs at least one Pokémon", true);
       if (bank.boxes[target.at.box].slots[target.at.slot]) return say("That spot in Arca is taken", true);
       const got = deposit(bank, save, m, target.at);
       if ("error" in got) return say(got.error, true);
@@ -269,6 +271,60 @@ export function App() {
       if (got.dropped.length) say(`Left behind, this game doesn't have them: ${got.dropped.join(", ")}`);
     }
   }, [bank, save, keepBank, say]);
+
+  const allToArca = useCallback(() => {
+    if (!save || !bank) return;
+    const locs = party ? save.party.map((_, i) => ({ box: PARTY, index: i })).reverse() : save.boxes[saveBox].slots.map((_, i) => ({ box: saveBox, index: i }));
+    let moved = 0;
+    let left = 0;
+    for (const loc of locs) {
+      const m = save.get(loc);
+      if (!m || m.bad || !save.canClear(loc)) {
+        if (m) left++;
+        continue;
+      }
+      const at = free(bank, { box: bankBox, slot: 0 });
+      if (!at) break;
+      const got = deposit(bank, save, m, at);
+      if ("error" in got) {
+        left++;
+        continue;
+      }
+      save.set(loc, null);
+      moved++;
+    }
+    if (!moved) return say(left ? "Nothing could move" : "Nothing to move", !!left);
+    setDirty(true);
+    keepBank(bank);
+    say(`Moved ${moved} into Arca${left ? `, ${left} stayed` : ""}`);
+  }, [save, bank, party, saveBox, bankBox, keepBank, say]);
+
+  const allToSave = useCallback(() => {
+    if (!save || !bank) return;
+    const box = bank.boxes[bankBox];
+    let moved = 0;
+    const why = new Set<string>();
+    for (let i = 0; i < box.slots.length; i++) {
+      const e = box.slots[i];
+      if (!e) continue;
+      const room = party ? (save.party.length < 6 ? { box: PARTY, index: save.party.length } : null) : save.boxes[saveBox].slots.findIndex((m) => !m);
+      const loc = typeof room === "number" ? (room < 0 ? null : { box: saveBox, index: room }) : room;
+      if (!loc) break;
+      const got = rebuild(e, save);
+      if (!got.mon) {
+        why.add(got.reason ?? "Can't go into this game");
+        continue;
+      }
+      save.set(loc, got.mon);
+      withdraw(bank, { box: bankBox, slot: i });
+      moved++;
+    }
+    if (moved) {
+      setDirty(true);
+      keepBank(bank);
+    }
+    say(moved ? `Moved ${moved} into the save${why.size ? `. Some stayed: ${[...why].join(", ")}` : ""}` : why.size ? [...why].join(", ") : "No room or nothing to move", !moved);
+  }, [save, bank, party, saveBox, bankBox, keepBank, say]);
 
   const slotProps = (key: string, start: Drag, target: Parameters<typeof drop>[0], filled: boolean) => ({
     draggable: filled,
@@ -370,13 +426,19 @@ export function App() {
               <b>{file ? file.name : "No save open"}</b>
               {save && <span>{save.game}{dirty ? " · unsaved" : ""}</span>}
             </div>
-            {save && sb && <BoxNav label={sb.name || `Box ${saveBox + 1}`} at={saveBox} total={save.boxes.length} go={setSaveBox} />}
+            {save && sb && (
+              <div className="head-tools">
+                <button className={"btn sm" + (party ? " on" : "")} onClick={() => setParty((p) => !p)}>Party</button>
+                {!party && <BoxNav label={sb.name || `Box ${saveBox + 1}`} at={saveBox} total={save.boxes.length} go={setSaveBox} />}
+                <button className="btn sm" onClick={allToArca} title="Move everything shown here into Arca">All to Arca</button>
+              </div>
+            )}
           </div>
           {save && sb ? (
-            <div className="grid" style={{ "--cols": sb.slots.length > 20 ? 6 : 4 } as React.CSSProperties}>
-              {sb.slots.map((m, i) => {
-                const loc = { box: saveBox, index: i };
-                const key = `s${saveBox}:${i}`;
+            <div className="grid" style={{ "--cols": party ? 3 : sb.slots.length > 20 ? 6 : 4 } as React.CSSProperties}>
+              {(party ? Array.from({ length: 6 }, (_, i) => save.party[i] ?? null) : sb.slots).map((m, i) => {
+                const loc = party ? { box: PARTY, index: i } : { box: saveBox, index: i };
+                const key = party ? `p:${i}` : `s${saveBox}:${i}`;
                 return (
                   <button key={i} title={m ? monTitle(save, m) : undefined} className={"slot" + (m ? " filled" : "") + (over === key ? " drop" : "")} {...slotProps(key, { from: "save", loc }, { to: "save", loc }, !!m)}>
                     {m && <Sprite species={m.species} form={formName(save, m)} shiny={!m.bad && save.isShiny(m)} egg={m.isEgg} bad={m.bad} />}
@@ -397,7 +459,10 @@ export function App() {
               <b>Arca</b>
               <span>{bb.slots.filter(Boolean).length} in this box</span>
             </div>
-            <BoxNav label={bb.name} at={bankBox} total={bank.boxes.length} go={setBankBox} onLabel={() => setShowBoxes(true)} />
+            <div className="head-tools">
+              <BoxNav label={bb.name} at={bankBox} total={bank.boxes.length} go={setBankBox} onLabel={() => setShowBoxes(true)} />
+              <button className="btn sm" disabled={!save} onClick={allToSave} title="Move everything in this Arca box into the save">All to the save</button>
+            </div>
           </div>
           <div className="bank-search">
             <input className="field" placeholder="Search Arca: name, move, trainer, game, shiny…" value={query} spellCheck={false} onChange={(e) => setQuery(e.target.value)} />
@@ -418,7 +483,7 @@ export function App() {
                 <button key={i} title={e ? entryTitle(e) : undefined} onClick={() => e && setPicked(at)}
                   className={"slot" + (e ? " filled" : "") + (over === key ? " drop" : "") + (e && query.trim() && !matches(e, query) ? " dim" : "") + (picked?.box === bankBox && picked.slot === i ? " sel" : "")}
                   {...slotProps(key, { from: "bank", at }, { to: "bank", at }, !!e)}>
-                  {e && <Sprite species={e.portable.species} form={e.portable.formLabel} shiny={e.portable.shiny} />}
+                  {e && <Sprite species={e.portable.species} form={e.portable.formLabel} shiny={e.portable.shiny} egg={e.egg} />}
                 </button>
               );
             })}

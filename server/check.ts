@@ -107,6 +107,7 @@ async function entry(e: Record<string, unknown>): Promise<Entry> {
     gen: int(e.gen, 1, 9, "generation"),
     added: /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(String(e.added)) ? String(e.added) : no("bad date"),
     portable: p,
+    ...(e.egg === true && mon!.isEgg ? { egg: true } : {}),
   };
 }
 

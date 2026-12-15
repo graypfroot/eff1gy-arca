@@ -12,6 +12,7 @@ export interface Entry {
   gen: number;
   added: string;
   portable: Portable;
+  egg?: boolean;
 }
 
 export interface BankBox {
@@ -55,11 +56,10 @@ export function free(bank: Bank, from: Spot = { box: 0, slot: 0 }): Spot | null 
 // keeps the exact bytes so it goes back into the same kind of game untouched, and a snapshot for everywhere else
 export function deposit(bank: Bank, save: SaveFile, mon: Mon, at: Spot): Entry | { error: string } {
   if (bank.boxes[at.box]?.slots[at.slot] !== null) return { error: "That spot in Arca is taken" };
-  if (mon.isEgg) return { error: "Hatch it first, eggs can't go into Arca yet" };
   const bytes = mon.bad ? null : save.exportMon(mon);
   const portable = snapshot(save, mon);
   if (!bytes || !portable) return { error: "That Pokémon could not be read" };
-  const entry: Entry = { id: newId(), ext: save.monExt, data: toB64(bytes), game: save.game, gen: save.gen, added: new Date().toISOString(), portable };
+  const entry: Entry = { id: newId(), ext: save.monExt, data: toB64(bytes), game: save.game, gen: save.gen, added: new Date().toISOString(), portable, ...(mon.isEgg ? { egg: true } : {}) };
   bank.boxes[at.box].slots[at.slot] = entry;
   return entry;
 }
@@ -69,6 +69,8 @@ export function rebuild(entry: Entry, to: SaveFile): { mon: Mon | null; reason?:
     const m = to.importMon(fromB64(entry.data));
     if (m) return { mon: m, dropped: [] };
   }
+  // an egg only comes back out exactly as it went in
+  if (entry.egg) return { mon: null, reason: "Eggs can only go back into the same kind of game they came from", dropped: [] };
   return restore(to, entry.portable);
 }
 

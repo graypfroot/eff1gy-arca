@@ -74,9 +74,6 @@ describe("arca bank", () => {
     const bad = e.blank();
     bad.bad = true;
     expect(deposit(bank, e, bad, { box: 0, slot: 1 })).toHaveProperty("error");
-    const egg = mon(e, 172);
-    egg.isEgg = true;
-    expect(deposit(bank, e, egg, { box: 0, slot: 2 })).toHaveProperty("error");
     expect(() => readBank("nope")).toThrow();
     expect(() => readBank(JSON.stringify({ app: "something else" }))).toThrow();
     const sneaky = JSON.parse(writeBank(bank));
@@ -108,5 +105,20 @@ describe("withdrawing", () => {
     settle(bank);
     expect(count(readBank(writeBank(bank)))).toBe(0);
     expect(withdraw(bank, { box: 0, slot: 5 })).toBeNull();
+  });
+});
+
+describe("eggs", () => {
+  it("go in, come back out into the same kind of game and nowhere else", async () => {
+    const e = await open("e");
+    const bank = newBank();
+    const egg = mon(e, 172);
+    egg.isEgg = true;
+    egg.dirty = true;
+    const got = deposit(bank, e, egg, { box: 0, slot: 0 }) as Entry;
+    expect(got.egg).toBe(true);
+    const back = rebuild(got, await open("frlg"));
+    expect(back.mon?.isEgg).toBe(true);
+    expect(rebuild(got, await open("hgss")).reason).toMatch(/same kind of game/);
   });
 });

@@ -197,3 +197,20 @@ describe("only real pokemon get in", () => {
     expect(results.at(-1)).toMatch(/too many new accounts/);
   });
 });
+
+describe("eggs in the cloud", () => {
+  it("keep their egg flag, and only real eggs get it", async () => {
+    const s = await open("e");
+    const bank = newBank();
+    const egg = mon(s, 172);
+    egg.isEgg = true;
+    egg.dirty = true;
+    deposit(bank, s, egg, { box: 0, slot: 0 });
+    deposit(bank, s, mon(s, 25), { box: 0, slot: 1 });
+    bank.boxes[0].slots[1]!.egg = true;
+    const got = await checkBank(enc(bank));
+    if ("error" in got) throw new Error(got.error);
+    expect(got.bank.boxes[0].slots[0]?.egg).toBe(true);
+    expect(got.bank.boxes[0].slots[1]?.egg).toBeUndefined();
+  });
+});

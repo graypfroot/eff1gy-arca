@@ -60,9 +60,9 @@ export function EntryCard({ entry, onClose }: { entry: Entry; onClose: () => voi
   return (
     <div className="entry-card">
       <div className="entry-top">
-        <div className="entry-sprite"><Sprite species={p.species} form={p.formLabel} shiny={p.shiny} /></div>
+        <div className="entry-sprite"><Sprite species={p.species} form={p.formLabel} shiny={p.shiny} egg={entry.egg} /></div>
         <div className="entry-name">
-          <b>{p.defaultName ? p.name : p.nickname}</b>
+          <b>{entry.egg ? `Egg (${p.name})` : p.defaultName ? p.name : p.nickname}</b>
           <span>{p.defaultName ? "" : `${p.name} · `}{p.gender === "-" ? "" : p.gender === "M" ? "♂ · " : "♀ · "}{p.shiny ? "Shiny" : "Not shiny"}</span>
         </div>
         <button className="btn ghost icon sm" onClick={onClose} aria-label="Close">×</button>

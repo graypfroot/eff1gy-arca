@@ -71,3 +71,4 @@
 .entry-card dd { margin: 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .entry-moves { display: flex; flex-wrap: wrap; gap: 6px; }
 .entry-moves span { padding: 3px 9px; border-radius: 999px; background: var(--well); border: 1px solid var(--border); font-size: 12px; }
+.head-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
