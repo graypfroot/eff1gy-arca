@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, rename, rm, statfs, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -9,6 +9,12 @@ export const LIMITS = {
   freeDisk: 20 * 1024 * MB,
   perMinute: 240,
   newPerHour: 10,
+  offer: 4096,
+  rooms: 5000,
+  roomsPerHour: 30,
+  joinsPerHour: 60,
+  roomIdle: 15 * 60_000,
+  roomDone: 60 * 60_000,
 };
 const NAME = /^bank$/;
 const LOCKED = Buffer.from("ARC2");
@@ -38,11 +44,21 @@ const unlock = (token, buf) => {
 
 const etagOf = (buf) => `"${createHash("sha256").update(buf).digest("hex").slice(0, 32)}"`;
 
-export function makeServer({ root, check, now = () => Date.now(), trustProxy = true }) {
+// friend trades. a room only lives in memory, has a short code to share and two seats with their own secret keys.
+// each seat offers one pokemon, both have to confirm the exact one they're getting, then the swap happens all at once
+const CODE = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/;
+const sumOf = (entry) => createHash("sha256").update(JSON.stringify(entry)).digest("hex").slice(0, 32);
+const sameKey = (a, b) => typeof a === "string" && typeof b === "string" && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+
+export function makeServer({ root, check, checkEntry, now = () => Date.now(), trustProxy = true }) {
   if (typeof check !== "function") throw new Error("the server needs a bank checker");
   const locks = new Map();
   const hits = new Map();
   const births = new Map();
+  const rooms = new Map();
+  const opened = new Map();
+  const joins = new Map();
 
   const locked = (id, fn) => {
     const prev = locks.get(id) ?? Promise.resolve();
@@ -111,17 +127,107 @@ export function makeServer({ root, check, now = () => Date.now(), trustProxy = t
       req.on("error", reject);
     });
 
+  const sweep = () => {
+    const t = now();
+    for (const [code, r] of rooms) {
+      const limit = r.state === "done" ? LIMITS.roomDone : LIMITS.roomIdle;
+      if (t - (r.state === "done" ? r.doneAt : r.at) > limit) rooms.delete(code);
+    }
+  };
+
+  const view = (r, i) => ({
+    seat: i,
+    partner: !!r.seats[1 - i],
+    state: r.state,
+    mine: r.offers[i] ? { sum: r.sums[i] } : null,
+    theirs: r.offers[1 - i],
+    theirsSum: r.sums[1 - i],
+    confirmed: { me: !!r.confirmed[i], them: !!r.confirmed[1 - i] },
+  });
+
+  async function trades(req, res, url) {
+    sweep();
+    if (url.pathname === "/v1/trades" && req.method === "POST") {
+      if (tooMany(opened, ipOf(req), LIMITS.roomsPerHour, 3_600_000)) return send(res, 429, { error: "too many trades from here, try later" });
+      if (rooms.size >= LIMITS.rooms) return send(res, 503, { error: "the trade server is busy, try again in a bit" });
+      let code;
+      do code = Array.from({ length: 6 }, () => CODE[randomInt(CODE.length)]).join("");
+      while (rooms.has(code));
+      const seat = randomBytes(24).toString("base64url");
+      rooms.set(code, { seats: [seat, null], offers: [null, null], sums: [null, null], confirmed: [null, null], got: [false, false], state: "open", at: now(), doneAt: 0 });
+      return send(res, 200, { code, seat });
+    }
+    const m = /^\/v1\/trades\/([^/]+)(?:\/(join|offer|confirm|got))?$/.exec(url.pathname);
+    if (!m || !CODE_RE.test(m[1])) return send(res, 404, { error: "no trade with that code" });
+    const room = rooms.get(m[1]);
+    const action = m[2];
+    if (action === "join" && req.method === "POST") {
+      if (tooMany(joins, ipOf(req), LIMITS.joinsPerHour, 3_600_000)) return send(res, 429, { error: "too many tries from here, try later" });
+      if (!room || room.state !== "open") return send(res, 404, { error: "no trade with that code" });
+      if (room.seats[1]) return send(res, 409, { error: "someone already joined that trade" });
+      room.seats[1] = randomBytes(24).toString("base64url");
+      room.at = now();
+      return send(res, 200, { seat: room.seats[1] });
+    }
+    if (!room) return send(res, 404, { error: "that trade is over" });
+    const key = /^Bearer ([A-Za-z0-9_-]{32})$/.exec(req.headers.authorization ?? "")?.[1];
+    const i = room.seats.findIndex((s) => s && sameKey(s, key));
+    if (i < 0) return send(res, 401, { error: "not part of this trade" });
+    room.at = now();
+
+    if (!action && req.method === "GET") return send(res, 200, view(room, i));
+    if (!action && req.method === "DELETE") {
+      // too late to back out once both said yes, the other side may already have theirs
+      if (room.state === "done") return send(res, 409, { error: "this trade already happened" });
+      rooms.delete(m[1]);
+      return send(res, 200, { ok: true });
+    }
+    if (action === "offer" && req.method === "PUT") {
+      if (room.state !== "open") return send(res, 409, { error: "this trade already happened" });
+      if (Number(req.headers["content-length"] ?? 0) > LIMITS.offer) return send(res, 413, { error: "too big" }, { connection: "close" });
+      const body = await readBody(req, LIMITS.offer);
+      if (typeof checkEntry !== "function") return send(res, 503, { error: "trades aren't on here" });
+      const got = await checkEntry(body);
+      if (got.error) return send(res, 400, { error: got.error });
+      room.offers[i] = got.entry;
+      room.sums[i] = sumOf(got.entry);
+      // anything changing means both have to look again
+      room.confirmed = [null, null];
+      return send(res, 200, { sum: room.sums[i] });
+    }
+    if (action === "confirm" && req.method === "POST") {
+      if (room.state === "done") return send(res, 200, view(room, i));
+      const body = JSON.parse((await readBody(req, 512)).toString("utf8") || "{}");
+      if (!room.offers[0] || !room.offers[1]) return send(res, 409, { error: "both sides need to offer a Pokémon first" });
+      if (body?.theirs !== room.sums[1 - i]) return send(res, 409, { error: "your friend changed their Pokémon, have another look" });
+      room.confirmed[i] = room.sums[1 - i];
+      if (room.confirmed[0] === room.sums[1] && room.confirmed[1] === room.sums[0]) {
+        room.state = "done";
+        room.doneAt = now();
+      }
+      return send(res, 200, view(room, i));
+    }
+    if (action === "got" && req.method === "POST") {
+      if (room.state !== "done") return send(res, 409, { error: "this trade hasn't happened" });
+      room.got[i] = true;
+      if (room.got[0] && room.got[1]) rooms.delete(m[1]);
+      return send(res, 200, { ok: true });
+    }
+    return send(res, 405, { error: "nope" });
+  }
+
   async function handle(req, res) {
     if (req.method === "OPTIONS") {
       return send(res, 204, undefined, {
-        "access-control-allow-methods": "GET, PUT, DELETE, OPTIONS",
+        "access-control-allow-methods": "GET, PUT, POST, DELETE, OPTIONS",
         "access-control-allow-headers": "authorization, content-type, if-match, if-none-match",
         "access-control-max-age": "86400",
       });
     }
     const url = new URL(req.url ?? "/", "http://x");
-    if (url.pathname === "/v1/ping") return send(res, 200, { app: "eff1gy-arca", v: 2 });
+    if (url.pathname === "/v1/ping") return send(res, 200, { app: "eff1gy-arca", v: 3, trades: typeof checkEntry === "function" });
     if (tooMany(hits, ipOf(req), LIMITS.perMinute, 60_000)) return send(res, 429, { error: "slow down" });
+    if (url.pathname === "/v1/trades" || url.pathname.startsWith("/v1/trades/")) return trades(req, res, url);
 
     const who = accountOf(req);
     if (!who) return send(res, 401, { error: "no account" });

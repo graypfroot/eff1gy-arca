@@ -42,6 +42,16 @@ const bool = (v: unknown, what: string) => (typeof v === "boolean" ? v : no(`bad
 const nums = (v: unknown, n: number, lo: number, hi: number, what: string) =>
   Array.isArray(v) && v.length === n ? v.map((x) => int(x, lo, hi, what)) : no(`bad ${what}`);
 
+function met(m: Record<string, unknown>): NonNullable<Portable["met"]> {
+  if (!m || typeof m !== "object") no("bad met data");
+  return {
+    gen: int(m.gen, 1, 9, "met data"),
+    location: int(m.location, 0, 65535, "met data"),
+    egg: optInt(m.egg, 0, 65535, "met data"),
+    date: Array.isArray(m.date) && m.date.length <= 3 ? m.date.map((x) => int(x, 0, 9999, "met date")) : no("bad met date"),
+  };
+}
+
 function portable(p: Record<string, unknown>): Portable {
   if (!p || typeof p !== "object" || p.v !== 1) no("bad snapshot");
   const moves = Array.isArray(p.moves) && p.moves.length <= 4 ? p.moves : no("bad moves");
@@ -65,6 +75,7 @@ function portable(p: Record<string, unknown>): Portable {
     otGender: int(p.otGender, 0, 1, "trainer gender"),
     friendship: int(p.friendship, 0, 255, "friendship"),
     metLevel: int(p.metLevel, 0, 100, "met level"),
+    ...(p.met === undefined || p.met === null ? {} : { met: met(p.met as Record<string, unknown>) }),
     fateful: bool(p.fateful, "fateful"),
     pokerus: optInt(p.pokerus, 0, 255, "pokerus"),
     language: int(p.language, 0, 15, "language"),
@@ -135,6 +146,23 @@ export async function checkBank(body: Uint8Array): Promise<{ bank: Bank; json: s
     const held = Array.isArray(raw.held) ? await Promise.all(raw.held.map(take)) : [];
     const bank: Bank = { app: "eff1gy-arca", v: 1, boxes, held: held.filter((x): x is Entry => !!x) };
     return { bank, json: JSON.stringify(bank), count };
+  } catch (e) {
+    if (e instanceof Bad) return { error: e.message };
+    throw e;
+  }
+}
+
+// one pokemon on its own, what a trade room gets offered. same checks as a bank slot
+export async function checkEntry(body: Uint8Array): Promise<{ entry: Entry } | { error: string }> {
+  try {
+    if (body.length > 4096) no("too big");
+    let raw: unknown;
+    try {
+      raw = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
+    } catch {
+      return { error: "that isn't a Pokémon" };
+    }
+    return { entry: await entry(raw as Record<string, unknown>) };
   } catch (e) {
     if (e instanceof Bad) return { error: e.message };
     throw e;

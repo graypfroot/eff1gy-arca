@@ -46,6 +46,11 @@ on a second pc, type the same number and arca keeps both in sync. it grabs the n
 - banks are locked on disk with a key only your number can make
 - lose the number and the cloud copy is gone for good. the bank on your pc is still fine
 
+## the other apps
+
+- [eff1gy](https://github.com/graypfroot/eff1gy) is the save editor all of this is built on
+- [eff1gy bytte](https://github.com/graypfroot/eff1gy-bytte) trades. two saves, a save and your arca bank, or you and a friend over the internet. it uses the same cloud, so a trade with your bank shows up in arca
+
 ## running it
 
 ```
