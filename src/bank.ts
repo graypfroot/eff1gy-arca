@@ -20,11 +20,21 @@ export interface BankBox {
   slots: (Entry | null)[];
 }
 
+// moves between the bank and a save that hasn't been written yet. hash is only there once the game write started.
+// it stays on this pc, the cloud never stores it
+export interface Pending {
+  held: { id: string; box: number; slot: number }[];
+  placed: string[];
+  file?: string;
+  hash?: string;
+}
+
 export interface Bank {
   app: "eff1gy-arca";
   v: 1;
   boxes: BankBox[];
   held?: Entry[];
+  pending?: Pending;
 }
 
 export interface Spot {
@@ -147,10 +157,42 @@ export function readBank(text: string): Bank {
     });
   });
   bank.held = (Array.isArray(raw.held) ? raw.held : []).filter(isEntry);
-  rehome(bank);
+  const p = raw.pending;
+  const spot = (h: unknown): h is Pending["held"][number] => {
+    const x = h as Pending["held"][number];
+    return !!x && typeof x.id === "string" && Number.isInteger(x.box) && Number.isInteger(x.slot);
+  };
+  if (p && Array.isArray(p.held) && Array.isArray(p.placed) && p.held.every(spot) && p.placed.every((x) => typeof x === "string")) {
+    bank.pending = { held: p.held, placed: p.placed, ...(typeof p.file === "string" ? { file: p.file } : {}), ...(typeof p.hash === "string" ? { hash: p.hash } : {}) };
+  }
+  // ones a pending save might still have go nowhere until that's sorted out
+  rehome(bank, new Set(bank.pending?.held.map((h) => h.id)));
   return bank;
 }
 
 export const writeBank = (bank: Bank) => JSON.stringify(bank);
 
 export const count = (bank: Bank) => bank.boxes.reduce((n, b) => n + b.slots.filter(Boolean).length, 0);
+
+// what to do with moves that were still pending when arca last closed. written says whether that game file got written:
+// never started means put everything back, finished means they live in the game now, and not knowing keeps every copy
+export function reconcile(bank: Bank, written: boolean | null) {
+  const p = bank.pending;
+  delete bank.pending;
+  if (!p) return "none" as const;
+  const held = new Map(p.held.map((h) => [h.id, { box: h.box, slot: h.slot }]));
+  if (!p.hash) {
+    unplace(bank, new Set(p.placed));
+    release(bank, held);
+    rehome(bank);
+    return "undone" as const;
+  }
+  if (written === true) {
+    settle(bank, new Set(held.keys()));
+    rehome(bank);
+    return "done" as const;
+  }
+  release(bank, held);
+  rehome(bank);
+  return "unsure" as const;
+}

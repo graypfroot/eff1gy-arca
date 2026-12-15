@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld("arca", {
   saveBank: (text) => ipcRenderer.invoke("bank:save", text),
   openSave: () => ipcRenderer.invoke("save:open"),
   writeSave: (file, data) => ipcRenderer.invoke("save:write", file, data),
+  saveWritten: (file, hash) => ipcRenderer.invoke("save:written", file, hash),
   folder: () => ipcRenderer.invoke("app:folder"),
   setDirty: (on) => ipcRenderer.send("app:dirty", !!on),
   checkBank: (list) => ipcRenderer.invoke("bank:check", list),

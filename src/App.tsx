@@ -3,7 +3,7 @@ import { openSave, PARTY, type Loc, type Mon, type SaveFile } from "../eff1gy/sr
 import { Icon } from "../eff1gy/src/components/Icon";
 import { Sprite } from "../eff1gy/src/components/Sprite";
 import { formName } from "../eff1gy/src/components/Storage";
-import { asEntry, count, deposit, free, move, newBank, PER_BOX, readBank, rebuild, rehome, release, settle, unplace, withdraw, writeBank, type Bank, type Entry, type Spot } from "./bank";
+import { asEntry, count, deposit, free, move, newBank, PER_BOX, readBank, rebuild, reconcile, rehome, release, settle, unplace, withdraw, writeBank, type Bank, type Entry, type Spot } from "./bank";
 import { CloudPanel, SaveYourNumber } from "./CloudPanel";
 import { OpenDialog } from "./OpenDialog";
 import { BoxPicker, EntryCard, hits, matches } from "./BankTools";
@@ -14,7 +14,8 @@ import logo from "../assets/logo.png";
 
 type Drag = { from: "save"; loc: Loc } | { from: "bank"; at: Spot } | null;
 
-const hashOf = async (text: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))), (b) => b.toString(16).padStart(2, "0")).join("");
+const hashBytes = async (data: Uint8Array) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", data as Uint8Array<ArrayBuffer>)), (b) => b.toString(16).padStart(2, "0")).join("");
+const hashOf = (text: string) => hashBytes(new TextEncoder().encode(text));
 
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
@@ -32,7 +33,13 @@ const entryTitle = (e: Entry) => `${e.portable.name}${e.portable.defaultName ? "
 const monTitle = (s: SaveFile, m: Mon) => (m.bad ? "Can't be read" : `${s.data.species[m.species]?.n ?? "?"}${m.isNicknamed ? ` "${m.nickname}"` : ""} · Lv. ${m.level}`);
 
 export function App() {
-  const [bank, setBank] = useState<Bank | null>(null);
+  const [bank, setBankState] = useState<Bank | null>(null);
+  // the one live bank, everything that waits on something reads this again afterwards instead of what it started with
+  const bankRef = useRef<Bank | null>(null);
+  const setBank = useCallback((b: Bank | null) => {
+    bankRef.current = b;
+    setBankState(b);
+  }, []);
   const [save, setSave] = useState<SaveFile | null>(null);
   const [file, setFile] = useState<Opened | null>(null);
   const [saveBox, setSaveBox] = useState(0);
@@ -64,17 +71,29 @@ export function App() {
   // what moved between the bank and the open save since it was last written, so it can be undone if that save gets dropped
   const session = useRef({ held: new Map<string, Spot>(), placed: new Set<string>() });
   const saving = useRef(false);
+  const commit = useRef<{ file?: string; hash: string } | null>(null);
 
   const say = useCallback((text: string, err = false) => {
     setToast({ text, err });
     setTimeout(() => setToast((t) => (t?.text === text ? null : t)), err ? 5000 : 2500);
   }, []);
 
+  // the bank file carries the moves still waiting on the open save, so a crash can be sorted out on the next start
+  const stamp = (b: Bank) => {
+    const { held, placed } = session.current;
+    if (!held.size && !placed.size) delete b.pending;
+    else b.pending = { held: [...held].map(([id, at]) => ({ id, box: at.box, slot: at.slot })), placed: [...placed], ...(commit.current ?? {}) };
+  };
+
   const keepBank = useCallback((b: Bank) => {
+    // a bank that's been swapped out never goes back on disk
+    if (b !== bankRef.current) return Promise.resolve(false);
     rehome(b, new Set(session.current.held.keys()));
+    stamp(b);
     setRev((r) => r + 1);
     setBankRev((r) => r + 1);
     const done = writing.current.then(async () => {
+      if (b !== bankRef.current) throw new Error("the bank was replaced before it could be written");
       if ((await host.saveBank(writeBank(b))) === false) throw new Error("the bank file wasn't written");
     });
     writing.current = done.then(() => undefined, (e) => say(`Arca couldn't save the bank: ${said(e)}`, true));
@@ -87,17 +106,23 @@ export function App() {
   }, [say]);
 
   useEffect(() => {
-    void host.loadBank().then((text) => {
+    void host.loadBank().then(async (text) => {
+      let b: Bank;
       try {
-        const b = text ? readBank(text) : newBank();
-        setBank(b);
-        if (b.held?.length) say(`${b.held.length} Pokémon are waiting for room in Arca. Free up some spots and they'll come back.`, true);
+        b = text ? readBank(text) : newBank();
       } catch (e) {
         say(said(e), true);
-        setBank(newBank());
+        b = newBank();
       }
+      const p = b.pending;
+      const how = p ? reconcile(b, p.hash && p.file ? await host.saveWritten(p.file, p.hash) : null) : "none";
+      setBank(b);
+      if (how !== "none") void keepBank(b);
+      if (how === "undone") say("Arca closed before a save was written, so the Pokémon that were moving went back where they were", true);
+      if (how === "unsure") say("Arca couldn't tell if a save finished writing last time, so it kept every Pokémon involved. Some may be in both places.", true);
+      if (b.held?.length) say(`${b.held.length} Pokémon are waiting for room in Arca. Free up some spots and they'll come back.`, true);
     });
-  }, [say]);
+  }, [say, setBank, keepBank]);
 
   useEffect(() => host.onUpdate(setUpdate), []);
   useEffect(() => host.setDirty(dirty), [dirty]);
@@ -144,6 +169,7 @@ export function App() {
   }, []);
 
   const backup = useCallback(async (overwrite?: string | null) => {
+    const bank = bankRef.current;
     if (!bank || !link || !keys) return;
     const text = writeBank(bank);
     const data = new TextEncoder().encode(text);
@@ -160,7 +186,7 @@ export function App() {
     } finally {
       setCloudBusy(false);
     }
-  }, [bank, link, keys, linkTo]);
+  }, [link, keys, linkTo]);
 
   useEffect(() => {
     if (!link || !keys || conflict !== null || bankRev <= backedRev.current) return;
@@ -173,43 +199,67 @@ export function App() {
 
   const pending = () => saving.current || session.current.held.size > 0 || session.current.placed.size > 0;
 
-  // expect is the bank this decided to replace, if anything moved since then it stays put
-  const takeCloud = useCallback(async (number: string, k: Keys, expect?: string) => {
+  // expect is the bank this decided to replace, if anything moved since then it stays put.
+  // the new one goes on disk before anything can touch it, and the sync marker only moves once it's there
+  const takeCloud = useCallback(async (number: string, k: Keys, expect: string) => {
+    const moved = "Something moved while the newer bank was downloading, so this one was kept";
+    const still = () => !pending() && !!bankRef.current && writeBank(bankRef.current) === expect;
     const got = await cloud(k).get("bank");
     if (!got) return false;
     const next = readBank(new TextDecoder().decode(got.data));
+    delete next.pending;
     const text = writeBank(next);
     const synced = await hashOf(text);
-    if (expect !== undefined && (!bank || pending() || writeBank(bank) !== expect)) throw new Error("Something moved while the newer bank was downloading, so this one was kept");
-    setBank(next);
-    await linkTo({ number, etag: got.etag, synced });
-    const done = writing.current.then(() => host.saveBank(text));
+    if (!still()) throw new Error(moved);
+    const done = writing.current.then(async () => {
+      if ((await host.saveBank(text)) === false) throw new Error("the bank file wasn't written");
+    });
     writing.current = done.then(() => undefined, () => undefined);
     await done;
+    if (!still()) {
+      if (bankRef.current) void keepBank(bankRef.current);
+      throw new Error(moved);
+    }
+    setBank(next);
+    await linkTo({ number, etag: got.etag, synced });
     setConflict(null);
     setCloudNote(`Got ${count(next)} Pokémon from the cloud`);
     return true;
-  }, [bank, linkTo]);
+  }, [linkTo, keepBank, setBank]);
 
   // another pc may have backed up since, pull it in if this one hasn't changed since the last sync
   const lastCheck = useRef(0);
   const syncCheck = useCallback(async () => {
-    if (!bank || !link || !keys || cloudBusy || conflict !== null || Date.now() - lastCheck.current < 60_000) return;
+    if (!bankRef.current || !link || !keys || cloudBusy || conflict !== null || Date.now() - lastCheck.current < 60_000) return;
     lastCheck.current = Date.now();
     const there = (await cloud(keys).list().catch(() => [])).find((b) => b.name === "bank");
     if (!there || there.etag === link.etag) return;
     // never swap the bank out from under a save that still has moves waiting to be written
-    if (pending()) return;
-    const mine = writeBank(bank);
+    if (pending() || !bankRef.current) return;
+    const mine = writeBank(bankRef.current);
     if (link.synced && (await hashOf(mine)) === link.synced) {
       try {
-        await takeCloud(link.number, keys, mine);
-        say("Picked up the newer bank from your other PC");
+        if (await takeCloud(link.number, keys, mine)) say("Picked up the newer bank from your other PC");
+        else setCloudNote("The cloud bank wasn't there anymore, so nothing changed");
       } catch (e) {
         setCloudNote(said(e));
       }
     } else setConflict(there.etag);
-  }, [bank, link, keys, cloudBusy, conflict, takeCloud, say]);
+  }, [link, keys, cloudBusy, conflict, takeCloud, say]);
+
+  const useCloud = useCallback(async () => {
+    if (!link || !keys || !bankRef.current) return;
+    if (pending()) return say("Save or close the open save first", true);
+    const mine = writeBank(bankRef.current);
+    setCloudBusy(true);
+    try {
+      if (!(await takeCloud(link.number, keys, mine))) say("The cloud bank wasn't there anymore, so nothing changed", true);
+    } catch (e) {
+      say(said(e), true);
+    } finally {
+      setCloudBusy(false);
+    }
+  }, [link, keys, takeCloud, say]);
 
   useEffect(() => {
     void syncCheck();
@@ -220,11 +270,12 @@ export function App() {
 
   const pulling = useRef(false);
   const pullInbox = useCallback(async () => {
-    if (!bank || pulling.current) return;
+    if (!bankRef.current || pulling.current) return;
     pulling.current = true;
     try {
       const items = await host.takeInbox();
-      if (!items.length) return;
+      const bank = bankRef.current;
+      if (!items.length || !bank) return;
       const have = new Set([...bank.boxes.flatMap((b) => b.slots), ...(bank.held ?? [])].map((e) => e?.id));
       const done: string[] = [];
       let got = 0;
@@ -250,7 +301,7 @@ export function App() {
     } finally {
       pulling.current = false;
     }
-  }, [bank, keepBank, say]);
+  }, [keepBank, say]);
 
   useEffect(() => {
     void pullInbox();
@@ -273,6 +324,7 @@ export function App() {
   }, [file, dirty, say, busy]);
 
   const join = useCallback(async (number: string) => {
+    const bank = bankRef.current;
     if (!bank) return;
     if (pending()) return setCloudNote("Save or close the open save first");
     setCloudBusy(true);
@@ -282,7 +334,8 @@ export function App() {
       if (there) {
         const theirs = count(readBank(new TextDecoder().decode(there.data)));
         if (count(bank) && !window.confirm(`The cloud has ${theirs} Pokémon. Swap the ${count(bank)} on this PC for those? (Arca keeps a backup of this PC's bank either way.)`)) return;
-        await takeCloud(number, k);
+        if (pending() || !bankRef.current) return setCloudNote("Save or close the open save first");
+        if (!(await takeCloud(number, k, writeBank(bankRef.current)))) setCloudNote("The cloud bank wasn't there anymore, so nothing changed");
       } else {
         await linkTo({ number, etag: null });
         setBankRev((r) => r + 1);
@@ -293,17 +346,19 @@ export function App() {
     } finally {
       setCloudBusy(false);
     }
-  }, [bank, takeCloud, linkTo]);
+  }, [takeCloud, linkTo]);
 
   // the open save is being dropped without writing, so everything that moved in or out of it goes back
   const rollback = useCallback(() => {
     const { held, placed } = session.current;
+    const bank = bankRef.current;
     if (!bank || (!held.size && !placed.size)) return;
     unplace(bank, placed);
     release(bank, held);
     session.current = { held: new Map(), placed: new Set() };
+    commit.current = null;
     keepBank(bank);
-  }, [bank, keepBank]);
+  }, [keepBank]);
 
   const openFrom = useCallback(async (get: () => Promise<Opened | null>) => {
     if (busy()) return;
@@ -332,14 +387,22 @@ export function App() {
   const openLink = useCallback((t: LinkTarget) => openFrom(async () => ({ path: "", name: `${t.game} on your ${t.console}`, data: await host.linkGet(t), link: t })), [openFrom]);
 
   const write = useCallback(async () => {
+    const bank = bankRef.current;
     if (!save || !file || !bank || saving.current) return;
     saving.current = true;
     const held = new Set(session.current.held.keys());
     const placed = new Set(session.current.placed);
     try {
+      // everything this save sent to the bank or took from it has to still be there, or the write would lose it
+      const inBank = new Set(bank.boxes.flatMap((b) => b.slots).map((e) => e?.id));
+      const waiting = new Set((bank.held ?? []).map((e) => e.id));
+      if ([...placed].some((id) => !inBank.has(id) && !waiting.has(id)) || [...held].some((id) => !waiting.has(id))) {
+        throw new Error("Something this save moved into or out of Arca isn't in the bank anymore, so nothing was written");
+      }
+      const bytes = save.export();
+      commit.current = held.size || placed.size ? { ...(file.path ? { file: file.path } : {}), hash: await hashBytes(bytes) } : null;
       // the bank has to be safely on disk first, or a pokemon that left the save would only exist in memory
       if (!(await keepBank(bank))) throw new Error("Arca couldn't save its own bank, so the game wasn't saved either. Nothing is lost, try again");
-      const bytes = save.export();
       if (file.link) {
         // someone may have played and saved on the console since, don't wipe that
         const now = await host.linkGet(file.link);
@@ -354,19 +417,21 @@ export function App() {
       settle(bank, held);
       for (const id of held) session.current.held.delete(id);
       for (const id of placed) session.current.placed.delete(id);
-      keepBank(bank);
-      say(host.desktop ? `Saved ${file.name}` : `Downloaded ${file.name}`);
+      commit.current = null;
+      if (await keepBank(bank)) say(host.desktop ? `Saved ${file.name}` : `Downloaded ${file.name}`);
+      else say(`Saved ${file.name}, but Arca couldn't update its own bank file. It sorts itself out next time Arca starts.`, true);
     } catch (e) {
       say(`Couldn't save: ${said(e)}`, true);
     } finally {
       saving.current = false;
     }
-  }, [save, file, bank, keepBank, say]);
+  }, [save, file, keepBank, say]);
 
   const drop = useCallback((target: { to: "save"; loc: Loc } | { to: "bank"; at: Spot }) => {
     const d = drag.current;
     drag.current = null;
     setOver(null);
+    const bank = bankRef.current;
     if (!d || !bank || busy()) return;
     if (d.from === "bank" && target.to === "bank") {
       move(bank, d.at, target.at);
@@ -400,15 +465,18 @@ export function App() {
       const got = rebuild(e, save);
       if (!got.mon) return say(got.reason ?? "That Pokémon can't go into this game", true);
       save.set(target.loc, got.mon);
+      // let's go can say no even with an empty looking slot, the boxes and party share one limit
+      if (!save.find(got.mon)) return say("This save has no room for another Pokémon", true);
       withdraw(bank, d.at);
       session.current.held.set(e.id, d.at);
       setDirty(true);
       keepBank(bank);
       if (got.dropped.length) say(`Left behind, this game doesn't have them: ${got.dropped.join(", ")}`);
     }
-  }, [bank, save, keepBank, say, busy]);
+  }, [save, keepBank, say, busy]);
 
   const allToArca = useCallback(() => {
+    const bank = bankRef.current;
     if (!save || !bank || busy()) return;
     const locs = party ? save.party.map((_, i) => ({ box: PARTY, index: i })) : save.boxes[saveBox].slots.map((_, i) => ({ box: saveBox, index: i }));
     let left = 0;
@@ -441,9 +509,10 @@ export function App() {
     setDirty(true);
     keepBank(bank);
     say(`Moved ${moved} into Arca${left ? `, ${left} stayed` : ""}`);
-  }, [save, bank, party, saveBox, bankBox, keepBank, say, busy]);
+  }, [save, party, saveBox, bankBox, keepBank, say, busy]);
 
   const allToSave = useCallback(() => {
+    const bank = bankRef.current;
     if (!save || !bank || busy()) return;
     const box = bank.boxes[bankBox];
     let moved = 0;
@@ -461,6 +530,10 @@ export function App() {
         continue;
       }
       save.set(loc, got.mon);
+      if (!save.find(got.mon)) {
+        why.add("The save is full");
+        break;
+      }
       withdraw(bank, { box: bankBox, slot: i });
       session.current.held.set(e.id, { box: bankBox, slot: i });
       got.dropped.forEach((d) => lost.add(d));
@@ -472,7 +545,7 @@ export function App() {
     }
     const behind = lost.size ? `. Left behind, this game doesn't have them: ${[...lost].join(", ")}` : "";
     say(moved ? `Moved ${moved} into the save${why.size ? `. Some stayed: ${[...why].join(", ")}` : ""}${behind}` : why.size ? [...why].join(", ") : "No room or nothing to move", !moved);
-  }, [save, bank, party, saveBox, bankBox, keepBank, say, busy]);
+  }, [save, party, saveBox, bankBox, keepBank, say, busy]);
 
   const slotProps = (key: string, start: Drag, target: Parameters<typeof drop>[0], filled: boolean) => ({
     draggable: filled,
@@ -541,7 +614,7 @@ export function App() {
       {conflict !== null && link && keys && (
         <div className="arca-update warn">
           <span>Your cloud backup changed on another computer.</span>
-          <button className="btn sm" disabled={cloudBusy} onClick={() => void takeCloud(link.number, keys).catch((e) => say(said(e), true))}>Use the cloud one</button>
+          <button className="btn sm" disabled={cloudBusy} onClick={() => void useCloud()}>Use the cloud one</button>
           <button className="btn sm ghost" disabled={cloudBusy} onClick={() => void backup(conflict || null)}>Keep this PC's</button>
         </div>
       )}

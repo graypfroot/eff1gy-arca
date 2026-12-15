@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { openSave, type SaveFile } from "../eff1gy/src/lib";
 import { BUILDERS } from "../eff1gy/tests/all-fixtures";
-import { count, deposit, free, move, newBank, readBank, rebuild, rehome, release, settle, unplace, withdraw, writeBank, type Entry } from "../src/bank";
+import { count, deposit, free, move, newBank, readBank, rebuild, reconcile, rehome, release, settle, unplace, withdraw, writeBank, type Bank, type Entry } from "../src/bank";
 
 const open = (kind: string) => openSave(BUILDERS[kind](), `${kind}.sav`);
 
@@ -174,5 +174,47 @@ describe("eggs", () => {
     const back = rebuild(got, await open("frlg"));
     expect(back.mon?.isEgg).toBe(true);
     expect(rebuild(got, await open("hgss")).reason).toMatch(/same kind of game/);
+  });
+});
+
+describe("picking up after a crash", () => {
+  // one deposited from the save and one withdrawn into it, then arca stopped before the bank caught up
+  const midway = async (hash?: string) => {
+    const e = await open("e");
+    const bank = newBank();
+    const out = deposit(bank, e, mon(e, 25), { box: 0, slot: 0 }) as Entry;
+    withdraw(bank, { box: 0, slot: 0 });
+    const came = deposit(bank, e, mon(e, 133), { box: 0, slot: 1 }) as Entry;
+    bank.pending = { held: [{ id: out.id, box: 0, slot: 0 }], placed: [came.id], file: "C:/saves/e.sav", ...(hash ? { hash } : {}) };
+    const back = readBank(writeBank(bank));
+    return { back, out, came };
+  };
+  const ids = (b: Bank) => b.boxes.flatMap((x) => x.slots).filter(Boolean).map((x) => x!.id);
+
+  it("keeps pending moves in the file and leaves their pokemon alone until it knows", async () => {
+    const { back, out } = await midway("abc");
+    expect(back.pending?.hash).toBe("abc");
+    expect(back.held?.map((x) => x.id)).toEqual([out.id]);
+  });
+
+  it("puts everything back when the game was never written", async () => {
+    const { back, out, came } = await midway();
+    expect(reconcile(back, null)).toBe("undone");
+    expect(ids(back)).toEqual([out.id]);
+    expect(ids(back)).not.toContain(came.id);
+    expect(back.pending).toBeUndefined();
+  });
+
+  it("lets go of withdrawals once the game file holds what arca wrote", async () => {
+    const { back, came } = await midway("abc");
+    expect(reconcile(back, true)).toBe("done");
+    expect(ids(back)).toEqual([came.id]);
+    expect(back.held).toEqual([]);
+  });
+
+  it("keeps every copy when it can't tell", async () => {
+    const { back, out, came } = await midway("abc");
+    expect(reconcile(back, null)).toBe("unsure");
+    expect(ids(back).sort()).toEqual([out.id, came.id].sort());
   });
 });

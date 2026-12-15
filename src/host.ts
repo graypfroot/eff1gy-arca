@@ -13,6 +13,7 @@ interface Bridge {
   saveBank(text: string): Promise<boolean>;
   openSave(): Promise<Opened | null>;
   writeSave(file: string, data: Uint8Array): Promise<boolean>;
+  saveWritten(file: string, hash: string): Promise<boolean | null>;
   onUpdate(fn: (info: { version: string; mac?: boolean }) => void): void;
   installUpdate(): Promise<void>;
   getCloud(): Promise<CloudLink | null>;
@@ -66,6 +67,7 @@ export const host = {
   loadBank: () => (bridge ? bridge.loadBank() : Promise.resolve(localStorage.getItem(KEY))),
   saveBank: (text: string) => (bridge ? bridge.saveBank(text) : Promise.resolve((localStorage.setItem(KEY, text), true))),
   openSave: () => (bridge ? bridge.openSave() : pick()),
+  saveWritten: (file: string, hash: string): Promise<boolean | null> => (bridge ? bridge.saveWritten(file, hash) : Promise.resolve(null)),
   onUpdate: (fn: (info: { version: string; mac?: boolean }) => void) => bridge?.onUpdate(fn),
   installUpdate: () => bridge?.installUpdate(),
   checks: !!bridge,

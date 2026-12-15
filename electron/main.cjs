@@ -1,5 +1,6 @@
 const { app, BrowserWindow, dialog, ipcMain, shell } = require("electron");
 const fs = require("node:fs");
+const crypto = require("node:crypto");
 const { makeSaves, keep, writeSafe } = require("./saves.cjs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
@@ -57,6 +58,16 @@ ipcMain.handle("emu:folder", async () => {
   const dir = r.canceled ? null : r.filePaths[0];
   if (dir) folders.add(dir);
   return dir ?? null;
+});
+// only says whether a save file now holds exactly what arca wrote to it, nothing about the file leaves here
+ipcMain.handle("save:written", (_e, file, hash) => {
+  if (typeof file !== "string" || typeof hash !== "string") return null;
+  try {
+    if (fs.statSync(file).size > MAX_SAVE) return null;
+    return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex") === hash;
+  } catch {
+    return null;
+  }
 });
 ipcMain.handle("file:read", (_e, file) => {
   if (typeof file !== "string" || !readable.has(file)) throw new Error("Arca can only open saves you picked");
