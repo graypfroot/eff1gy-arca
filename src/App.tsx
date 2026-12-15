@@ -3,7 +3,7 @@ import { openSave, PARTY, type Loc, type Mon, type SaveFile } from "../eff1gy/sr
 import { Icon } from "../eff1gy/src/components/Icon";
 import { Sprite } from "../eff1gy/src/components/Sprite";
 import { formName } from "../eff1gy/src/components/Storage";
-import { count, deposit, free, move, newBank, PER_BOX, readBank, rebuild, settle, withdraw, writeBank, type Bank, type Entry, type Spot } from "./bank";
+import { asEntry, count, deposit, free, move, newBank, PER_BOX, readBank, rebuild, settle, withdraw, writeBank, type Bank, type Entry, type Spot } from "./bank";
 import { CloudPanel, SaveYourNumber } from "./CloudPanel";
 import { OpenDialog } from "./OpenDialog";
 import { BoxPicker, EntryCard, hits, matches } from "./BankTools";
@@ -180,6 +180,61 @@ export function App() {
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [syncCheck]);
+
+  const pulling = useRef(false);
+  const pullInbox = useCallback(async () => {
+    if (!bank || pulling.current) return;
+    pulling.current = true;
+    try {
+      const items = await host.takeInbox();
+      if (!items.length) return;
+      const done: string[] = [];
+      let got = 0;
+      for (const it of items) {
+        let e = null;
+        try {
+          e = asEntry(JSON.parse(it.text));
+        } catch {}
+        if (!e) {
+          done.push(it.name);
+          continue;
+        }
+        const at = free(bank);
+        if (!at) break;
+        bank.boxes[at.box].slots[at.slot] = e;
+        done.push(it.name);
+        got++;
+      }
+      if (got) {
+        keepBank(bank);
+        await writing.current;
+        say(`${got} Pokémon arrived from Eff1gy`);
+      }
+      await host.inboxDone(done);
+    } finally {
+      pulling.current = false;
+    }
+  }, [bank, keepBank, say]);
+
+  useEffect(() => {
+    void pullInbox();
+    const onFocus = () => void pullInbox();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [pullInbox]);
+
+  const editInEff1gy = useCallback(async () => {
+    if (!file?.path) return;
+    if (dirty) return say("Save first, then open it in Eff1gy", true);
+    try {
+      await host.openInEff1gy(file.path);
+      setSave(null);
+      setFile(null);
+      say("Opened in Eff1gy. Open it here again when you're done there.");
+    } catch (e) {
+      say(said(e), true);
+    }
+  }, [file, dirty, say]);
 
   const join = useCallback(async (number: string) => {
     if (!bank) return;
@@ -451,6 +506,7 @@ export function App() {
                 <button className={"btn sm" + (party ? " on" : "")} onClick={() => setParty((p) => !p)}>Party</button>
                 {!party && <BoxNav label={sb.name || `Box ${saveBox + 1}`} at={saveBox} total={save.boxes.length} go={setSaveBox} />}
                 <button className="btn sm" onClick={allToArca} title="Move everything shown here into Arca">All to Arca</button>
+                {host.checks && file?.path && !file.link && <button className="btn sm ghost" onClick={() => void editInEff1gy()}>Edit in Eff1gy</button>}
               </div>
             )}
           </div>

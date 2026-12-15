@@ -69,6 +69,27 @@ ipcMain.handle("link:put", (_e, host, port, id, media, data, code) => link.put(S
 
 ipcMain.handle("app:folder", () => home());
 
+// eff1gy drops pokemon into this folder with send to arca
+const inbox = () => path.join(home(), "inbox");
+const inboxName = (n) => typeof n === "string" && /^[\w.-]{1,80}\.json$/.test(n) && path.basename(n) === n;
+ipcMain.handle("inbox:take", () => {
+  if (!fs.existsSync(inbox())) return [];
+  return fs.readdirSync(inbox()).filter(inboxName).sort().slice(0, 500).flatMap((name) => {
+    const file = path.join(inbox(), name);
+    return fs.statSync(file).size <= 64 * 1024 ? [{ name, text: fs.readFileSync(file, "utf8") }] : [];
+  });
+});
+ipcMain.handle("inbox:done", (_e, names) => {
+  for (const n of Array.isArray(names) ? names : []) if (inboxName(n)) fs.rmSync(path.join(inbox(), n), { force: true });
+  return true;
+});
+ipcMain.handle("eff1gy:open", async (_e, file) => {
+  if (typeof file !== "string" || !readable.has(file)) throw new Error("Arca can only hand over saves you opened");
+  if (!app.getApplicationNameForProtocol("eff1gy://")) throw new Error("Eff1gy isn't installed on this PC, or hasn't been opened yet");
+  await shell.openExternal(`eff1gy://open?file=${encodeURIComponent(file)}`);
+  return true;
+});
+
 let checker = null;
 // the checker ships unpacked next to app.asar
 const loadChecker = () => (checker ??= import(pathToFileURL(path.join(__dirname.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`).replace(/app\.asar$/, "app.asar.unpacked"), "checker", "checker.mjs")).href));

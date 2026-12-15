@@ -98,6 +98,8 @@ const isEntry = (e: unknown): e is Entry => {
   return !!x && typeof x.id === "string" && typeof x.ext === "string" && typeof x.data === "string" && typeof x.game === "string" && !!x.portable && x.portable.v === 1 && typeof x.portable.species === "number";
 };
 
+export const asEntry = (raw: unknown): Entry | null => (isEntry(raw) ? raw : null);
+
 export function readBank(text: string): Bank {
   let raw: Bank;
   try {

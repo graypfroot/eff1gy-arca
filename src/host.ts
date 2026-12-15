@@ -18,6 +18,9 @@ interface Bridge {
   getCloud(): Promise<CloudLink | null>;
   setDirty(on: boolean): void;
   checkBank(list: { id: string; ext: string; data: string; game: string }[]): Promise<Flag[]>;
+  takeInbox(): Promise<{ name: string; text: string }[]>;
+  inboxDone(names: string[]): Promise<boolean>;
+  openInEff1gy(file: string): Promise<boolean>;
   setCloud(value: CloudLink | null): Promise<boolean>;
 }
 
@@ -65,6 +68,9 @@ export const host = {
   onUpdate: (fn: (info: { version: string; mac?: boolean }) => void) => bridge?.onUpdate(fn),
   installUpdate: () => bridge?.installUpdate(),
   checks: !!bridge,
+  takeInbox: () => (bridge ? bridge.takeInbox() : Promise.resolve([])),
+  inboxDone: (names: string[]) => (bridge ? bridge.inboxDone(names) : Promise.resolve(true)),
+  openInEff1gy: (file: string) => bridge!.openInEff1gy(file),
   checkBank: (list: { id: string; ext: string; data: string; game: string }[]) => (bridge ? bridge.checkBank(list) : Promise.resolve([] as Flag[])),
   setDirty: (on: boolean) => {
     if (bridge) bridge.setDirty(on);

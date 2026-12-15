@@ -19,7 +19,11 @@ Windows and Linux update themselves, Arca shows a restart button when a new one 
 
 > **Not for competitive play.** Eff1gy does not approve of cheating in competitive games. Do not use genned pokemon in competitive play.
 
-- 100 boxes, 3,000 Pokemon
+- open saves from files, your emulators, or straight off your 3DS and Switch through [Eff1gy Link](https://github.com/graypfroot/eff1gy/wiki/Eff1gy-Link)
+- 100 boxes, 3,000 Pokemon, with search and a box overview
+- party Pokemon, whole boxes at once, and eggs (eggs only go back into the same kind of game they came from)
+- every Pokemon in Arca gets checked with Eff1gy's legality checker for the game it came from, and gets a dot if something's off
+- in Eff1gy, right-click a Pokemon and Send to Arca. In Arca, Edit in Eff1gy opens the save you have open
 - keeps each Pokemon's original data, so putting one back into the same kind of game is exact
 - moving one to another generation brings over everything that game has (moves, item, ball, ability, nature, shininess) and tells you what got left behind
 - the bank lives on your PC and keeps the last 30 versions as backups. cloud comes later
@@ -27,7 +31,9 @@ Windows and Linux update themselves, Arca shows a restart button when a new one 
 
 ## Cloud backup
 
-Hit Cloud and turn it on. Arca gives you a 24-character account number, and that number is your whole login. No email, no password, nothing about you.
+Hit Cloud and turn it on. On a second PC, type the same number and Arca keeps both in sync: it picks up the newer bank on its own and only asks when both changed.
+
+When you turn it on, Arca gives you a 24-character account number, and that number is your whole login. No email, no password, nothing about you.
 
 - the number never leaves your PC. Arca turns it into a login key, and the server only keeps a scrambled version of that
 - the server only takes real Arca banks. Every Pokemon gets opened with Eff1gy's own code and checked before anything is stored, so nothing that isn't Pokemon can go in
