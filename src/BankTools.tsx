@@ -45,7 +45,7 @@ const date = (iso: string) => {
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString();
 };
 
-export function EntryCard({ entry, issues, onClose }: { entry: Entry; issues?: { text: string; severe: boolean }[]; onClose: () => void }) {
+export function EntryCard({ entry, issues, event, onClose }: { entry: Entry; issues?: { text: string; severe: boolean }[]; event?: string; onClose: () => void }) {
   const p = entry.portable;
   const rows: [string, string][] = [
     ["Level", String(p.level)],
@@ -54,6 +54,7 @@ export function EntryCard({ entry, issues, onClose }: { entry: Entry; issues?: {
     ["Item", p.item ? p.itemLabel ?? `#${p.item}` : "None"],
     ["Ball", p.ballLabel ?? "?"],
     ["Trainer", `${p.otName} (${String(p.tid).padStart(5, "0")})`],
+    ...(event ? [["Event", event] as [string, string]] : []),
     ["From", `${entry.game}, gen ${entry.gen}`],
     ["In Arca since", date(entry.added)],
   ];

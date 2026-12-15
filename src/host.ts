@@ -27,6 +27,7 @@ interface Bridge {
 export interface Flag {
   id: string;
   issues: { text: string; severe: boolean }[];
+  event?: string;
 }
 
 export interface CloudLink {

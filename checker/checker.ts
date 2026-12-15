@@ -1,10 +1,12 @@
 import { openSave, type SaveFile } from "../eff1gy/src/lib";
 import { check, loadLearnsets } from "../eff1gy/src/lib/check";
+import { eventCard } from "../eff1gy/src/lib/events";
 import { BUILDERS } from "../eff1gy/tests/all-fixtures";
 
 export interface Flag {
   id: string;
   issues: { text: string; severe: boolean }[];
+  event?: string;
 }
 
 // version pairs share rules, so heartgold gets judged like soulsilver and y like x
@@ -32,7 +34,7 @@ export async function checkEntries(list: { id: string; ext: string; data: string
       const m = s.importMon(bytes);
       if (!m || m.bad) continue;
       const learn = await loadLearnsets(s);
-      out.push({ id: e.id, issues: check(s, m, learn).map((i) => ({ text: i.text, severe: !!i.severe })) });
+      out.push({ id: e.id, issues: check(s, m, learn).map((i) => ({ text: i.text, severe: !!i.severe })), event: eventCard(s, m)?.title });
       done = true;
       break;
     }

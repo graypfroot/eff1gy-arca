@@ -46,6 +46,7 @@ export function App() {
   const [picked, setPicked] = useState<Spot | null>(null);
   const [party, setParty] = useState(false);
   const [flags, setFlags] = useState<Map<string, Flag["issues"]>>(new Map());
+  const [events, setEvents] = useState<Map<string, string>>(new Map());
   const checked = useRef(new Map<string, string>());
   const [update, setUpdate] = useState<{ version: string; mac?: boolean } | null>(null);
   const [bankRev, setBankRev] = useState(0);
@@ -98,6 +99,11 @@ export function App() {
       setFlags((prev) => {
         const next = new Map(prev);
         for (const r of res) next.set(r.id, r.issues);
+        return next;
+      });
+      setEvents((prev) => {
+        const next = new Map(prev);
+        for (const r of res) r.event ? next.set(r.id, r.event) : next.delete(r.id);
         return next;
       });
     }, 1200);
@@ -565,7 +571,7 @@ export function App() {
               );
             })}
           </div>
-          {picked && bank.boxes[picked.box]?.slots[picked.slot] && <EntryCard entry={bank.boxes[picked.box].slots[picked.slot]!} issues={flags.get(bank.boxes[picked.box].slots[picked.slot]!.id)} onClose={() => setPicked(null)} />}
+          {picked && bank.boxes[picked.box]?.slots[picked.slot] && <EntryCard entry={bank.boxes[picked.box].slots[picked.slot]!} issues={flags.get(bank.boxes[picked.box].slots[picked.slot]!.id)} event={events.get(bank.boxes[picked.box].slots[picked.slot]!.id)} onClose={() => setPicked(null)} />}
         </section>
       </main>
       {showBoxes && (
