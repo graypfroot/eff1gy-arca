@@ -20,13 +20,16 @@ export interface BankBox {
   slots: (Entry | null)[];
 }
 
-// moves between the bank and a save that hasn't been written yet. hash is only there once the game write started.
-// it stays on this pc, the cloud never stores it
+// moves between the bank and a save that hasn't been written yet. hash is what the game file is about to become and
+// before is what it was, both only there once the write is about to start. it stays on this pc, the cloud never stores it
 export interface Pending {
   held: { id: string; box: number; slot: number }[];
   placed: string[];
   file?: string;
   hash?: string;
+  before?: string;
+  // which of the moves that write carried, anything moved after it was never part of it
+  covers?: { held: string[]; placed: string[] };
 }
 
 export interface Bank {
@@ -35,7 +38,11 @@ export interface Bank {
   boxes: BankBox[];
   held?: Entry[];
   pending?: Pending;
+  // ids of everything that ever came in from eff1gy's inbox, so one that went on into a save can't arrive a second time
+  arrived?: string[];
 }
+
+export const ARRIVED = 2000;
 
 export interface Spot {
   box: number;
@@ -163,8 +170,16 @@ export function readBank(text: string): Bank {
     return !!x && typeof x.id === "string" && Number.isInteger(x.box) && Number.isInteger(x.slot);
   };
   if (p && Array.isArray(p.held) && Array.isArray(p.placed) && p.held.every(spot) && p.placed.every((x) => typeof x === "string")) {
-    bank.pending = { held: p.held, placed: p.placed, ...(typeof p.file === "string" ? { file: p.file } : {}), ...(typeof p.hash === "string" ? { hash: p.hash } : {}) };
+    bank.pending = {
+      held: p.held,
+      placed: p.placed,
+      ...(typeof p.file === "string" ? { file: p.file } : {}),
+      ...(typeof p.hash === "string" ? { hash: p.hash } : {}),
+      ...(typeof p.before === "string" ? { before: p.before } : {}),
+      ...(p.covers && Array.isArray(p.covers.held) && Array.isArray(p.covers.placed) ? { covers: { held: p.covers.held.filter((x: unknown) => typeof x === "string"), placed: p.covers.placed.filter((x: unknown) => typeof x === "string") } } : {}),
+    };
   }
+  if (Array.isArray(raw.arrived)) bank.arrived = raw.arrived.filter((x) => typeof x === "string").slice(-ARRIVED);
   // ones a pending save might still have go nowhere until that's sorted out
   rehome(bank, new Set(bank.pending?.held.map((h) => h.id)));
   return bank;
@@ -174,21 +189,27 @@ export const writeBank = (bank: Bank) => JSON.stringify(bank);
 
 export const count = (bank: Bank) => bank.boxes.reduce((n, b) => n + b.slots.filter(Boolean).length, 0);
 
-// what to do with moves that were still pending when arca last closed. written says whether that game file got written:
-// never started means put everything back, finished means they live in the game now, and not knowing keeps every copy
-export function reconcile(bank: Bank, written: boolean | null) {
+// what to do with moves that were still pending when arca last closed, given what the game file holds now.
+// still the old file or never got that far means put everything back, the new file means they live in the game now,
+// and anything else (or not being able to look) keeps every copy, a duplicate beats a lost pokemon
+export function reconcile(bank: Bank, now: string | null) {
   const p = bank.pending;
   delete bank.pending;
   if (!p) return "none" as const;
   const held = new Map(p.held.map((h) => [h.id, { box: h.box, slot: h.slot }]));
-  if (!p.hash) {
+  if (!p.hash || (now !== null && now === p.before && now !== p.hash)) {
     unplace(bank, new Set(p.placed));
     release(bank, held);
     rehome(bank);
     return "undone" as const;
   }
-  if (written === true) {
-    settle(bank, new Set(held.keys()));
+  if (now !== null && now === p.hash) {
+    // what that write carried lives in the game now, anything moved after it never got there so it goes back
+    const heldIn = new Set(p.covers?.held ?? held.keys());
+    const placedIn = new Set(p.covers?.placed ?? p.placed);
+    unplace(bank, new Set(p.placed.filter((id) => !placedIn.has(id))));
+    release(bank, new Map([...held].filter(([id]) => !heldIn.has(id))));
+    settle(bank, heldIn);
     rehome(bank);
     return "done" as const;
   }

@@ -59,12 +59,12 @@ ipcMain.handle("emu:folder", async () => {
   if (dir) folders.add(dir);
   return dir ?? null;
 });
-// only says whether a save file now holds exactly what arca wrote to it, nothing about the file leaves here
-ipcMain.handle("save:written", (_e, file, hash) => {
-  if (typeof file !== "string" || typeof hash !== "string") return null;
+// just a fingerprint of a save file, so a restart can tell whether arca's last write to it happened. nothing else leaves here
+ipcMain.handle("save:hash", (_e, file) => {
+  if (typeof file !== "string") return null;
   try {
     if (fs.statSync(file).size > MAX_SAVE) return null;
-    return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex") === hash;
+    return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
   } catch {
     return null;
   }

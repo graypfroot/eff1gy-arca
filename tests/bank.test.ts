@@ -185,7 +185,7 @@ describe("picking up after a crash", () => {
     const out = deposit(bank, e, mon(e, 25), { box: 0, slot: 0 }) as Entry;
     withdraw(bank, { box: 0, slot: 0 });
     const came = deposit(bank, e, mon(e, 133), { box: 0, slot: 1 }) as Entry;
-    bank.pending = { held: [{ id: out.id, box: 0, slot: 0 }], placed: [came.id], file: "C:/saves/e.sav", ...(hash ? { hash } : {}) };
+    bank.pending = { held: [{ id: out.id, box: 0, slot: 0 }], placed: [came.id], file: "C:/saves/e.sav", ...(hash ? { hash, before: "old" } : {}) };
     const back = readBank(writeBank(bank));
     return { back, out, came };
   };
@@ -205,16 +205,46 @@ describe("picking up after a crash", () => {
     expect(back.pending).toBeUndefined();
   });
 
+  it("puts everything back when the game file is still what it was before the write", async () => {
+    const { back, out, came } = await midway("abc");
+    expect(reconcile(back, "old")).toBe("undone");
+    expect(ids(back)).toEqual([out.id]);
+    expect(ids(back)).not.toContain(came.id);
+  });
+
   it("lets go of withdrawals once the game file holds what arca wrote", async () => {
     const { back, came } = await midway("abc");
-    expect(reconcile(back, true)).toBe("done");
+    expect(reconcile(back, "abc")).toBe("done");
     expect(ids(back)).toEqual([came.id]);
+    expect(back.held).toEqual([]);
+  });
+
+  it("puts back anything moved after a write, even when that write landed", async () => {
+    const e = await open("e");
+    const bank = newBank();
+    const early = deposit(bank, e, mon(e, 25), { box: 0, slot: 0 }) as Entry;
+    const late = deposit(bank, e, mon(e, 133), { box: 0, slot: 1 }) as Entry;
+    withdraw(bank, { box: 0, slot: 0 });
+    withdraw(bank, { box: 0, slot: 1 });
+    bank.pending = {
+      held: [{ id: early.id, box: 0, slot: 0 }, { id: late.id, box: 0, slot: 1 }],
+      placed: [],
+      file: "C:/saves/e.sav",
+      hash: "new",
+      before: "old",
+      covers: { held: [early.id], placed: [] },
+    };
+    const back = readBank(writeBank(bank));
+    expect(reconcile(back, "new")).toBe("done");
+    expect(ids(back)).toEqual([late.id]);
     expect(back.held).toEqual([]);
   });
 
   it("keeps every copy when it can't tell", async () => {
     const { back, out, came } = await midway("abc");
-    expect(reconcile(back, null)).toBe("unsure");
+    expect(reconcile(back, "something else")).toBe("unsure");
+    const other = (await midway("abc")).back;
+    expect(reconcile(other, null)).toBe("unsure");
     expect(ids(back).sort()).toEqual([out.id, came.id].sort());
   });
 });
