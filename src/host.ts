@@ -17,7 +17,13 @@ interface Bridge {
   installUpdate(): Promise<void>;
   getCloud(): Promise<CloudLink | null>;
   setDirty(on: boolean): void;
+  checkBank(list: { id: string; ext: string; data: string; game: string }[]): Promise<Flag[]>;
   setCloud(value: CloudLink | null): Promise<boolean>;
+}
+
+export interface Flag {
+  id: string;
+  issues: { text: string; severe: boolean }[];
 }
 
 export interface CloudLink {
@@ -58,6 +64,8 @@ export const host = {
   openSave: () => (bridge ? bridge.openSave() : pick()),
   onUpdate: (fn: (info: { version: string; mac?: boolean }) => void) => bridge?.onUpdate(fn),
   installUpdate: () => bridge?.installUpdate(),
+  checks: !!bridge,
+  checkBank: (list: { id: string; ext: string; data: string; game: string }[]) => (bridge ? bridge.checkBank(list) : Promise.resolve([] as Flag[])),
   setDirty: (on: boolean) => {
     if (bridge) bridge.setDirty(on);
     else window.onbeforeunload = on ? (e) => e.preventDefault() : null;

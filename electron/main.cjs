@@ -2,6 +2,7 @@ const { app, BrowserWindow, dialog, ipcMain, shell } = require("electron");
 const fs = require("node:fs");
 const { makeSaves, keep, writeSafe } = require("./saves.cjs");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 const link = require("../eff1gy/electron/link.cjs");
 const { findSaves } = require("../eff1gy/electron/emulators.cjs");
 
@@ -67,6 +68,15 @@ ipcMain.handle("link:get", async (_e, host, port, id, media, code) => new Uint8A
 ipcMain.handle("link:put", (_e, host, port, id, media, data, code) => link.put(String(host), Number(port), String(id), Number(media), Buffer.from(data), String(code ?? "")));
 
 ipcMain.handle("app:folder", () => home());
+
+let checker = null;
+// the checker ships unpacked next to app.asar
+const loadChecker = () => (checker ??= import(pathToFileURL(path.join(__dirname.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`).replace(/app\.asar$/, "app.asar.unpacked"), "checker", "checker.mjs")).href));
+ipcMain.handle("bank:check", async (_e, list) => {
+  if (!Array.isArray(list)) return [];
+  loadChecker();
+  return (await checker).checkEntries(list.slice(0, 4000).map((e) => ({ id: String(e.id), ext: String(e.ext), data: String(e.data), game: String(e.game) })));
+});
 ipcMain.on("app:dirty", (_e, on) => {
   dirty = !!on;
 });
@@ -146,7 +156,14 @@ function open() {
 }
 
 // two copies writing the same bank file would lose pokemon, so the second one just brings the first forward
-if (!app.requestSingleInstanceLock()) {
+if (process.argv.includes("--self-check")) {
+  loadChecker()
+    .then((c) => c.checkEntries([{ id: "x", ext: "pk8", data: "bm9wZQ==", game: "Sword" }]))
+    .then((r) => "ok " + JSON.stringify(r))
+    .catch((e) => "failed " + e?.message)
+    .then((line) => fs.writeFileSync(path.join(app.getPath("temp"), "arca-self-check.txt"), line))
+    .finally(() => app.exit(0));
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => {

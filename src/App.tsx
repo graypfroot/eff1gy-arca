@@ -9,7 +9,7 @@ import { OpenDialog } from "./OpenDialog";
 import { BoxPicker, EntryCard, hits, matches } from "./BankTools";
 import type { LinkTarget } from "../eff1gy/src/components/ConsoleSaves";
 import { cloud, Conflict, keysFor, newNumber, type Keys } from "./cloud";
-import { host, type CloudLink, type Opened } from "./host";
+import { host, type CloudLink, type Flag, type Opened } from "./host";
 import logo from "../assets/logo.png";
 
 type Drag = { from: "save"; loc: Loc } | { from: "bank"; at: Spot } | null;
@@ -45,6 +45,8 @@ export function App() {
   const [showBoxes, setShowBoxes] = useState(false);
   const [picked, setPicked] = useState<Spot | null>(null);
   const [party, setParty] = useState(false);
+  const [flags, setFlags] = useState<Map<string, Flag["issues"]>>(new Map());
+  const checked = useRef(new Map<string, string>());
   const [update, setUpdate] = useState<{ version: string; mac?: boolean } | null>(null);
   const [bankRev, setBankRev] = useState(0);
   const [link, setLink] = useState<CloudLink | null>(null);
@@ -83,6 +85,24 @@ export function App() {
 
   useEffect(() => host.onUpdate(setUpdate), []);
   useEffect(() => host.setDirty(dirty), [dirty]);
+
+  // legality runs in the background on anything new or changed
+  useEffect(() => {
+    if (!bank || !host.checks) return;
+    const t = setTimeout(async () => {
+      const all = [...bank.boxes.flatMap((b) => b.slots), ...(bank.held ?? [])].filter((e): e is Entry => !!e);
+      const todo = all.filter((e) => checked.current.get(e.id) !== e.data);
+      if (!todo.length) return;
+      const res = await host.checkBank(todo.map((e) => ({ id: e.id, ext: e.ext, data: e.data, game: e.game }))).catch(() => [] as Flag[]);
+      for (const e of todo) checked.current.set(e.id, e.data);
+      setFlags((prev) => {
+        const next = new Map(prev);
+        for (const r of res) next.set(r.id, r.issues);
+        return next;
+      });
+    }, 1200);
+    return () => clearTimeout(t);
+  }, [bank, bankRev]);
 
   useEffect(() => {
     void host.getCloud().then(setLink);
@@ -484,11 +504,12 @@ export function App() {
                   className={"slot" + (e ? " filled" : "") + (over === key ? " drop" : "") + (e && query.trim() && !matches(e, query) ? " dim" : "") + (picked?.box === bankBox && picked.slot === i ? " sel" : "")}
                   {...slotProps(key, { from: "bank", at }, { to: "bank", at }, !!e)}>
                   {e && <Sprite species={e.portable.species} form={e.portable.formLabel} shiny={e.portable.shiny} egg={e.egg} />}
+                  {e && flags.get(e.id)?.length ? <span className={"flag" + (flags.get(e.id)!.some((x) => x.severe) ? " bad" : "")} /> : null}
                 </button>
               );
             })}
           </div>
-          {picked && bank.boxes[picked.box]?.slots[picked.slot] && <EntryCard entry={bank.boxes[picked.box].slots[picked.slot]!} onClose={() => setPicked(null)} />}
+          {picked && bank.boxes[picked.box]?.slots[picked.slot] && <EntryCard entry={bank.boxes[picked.box].slots[picked.slot]!} issues={flags.get(bank.boxes[picked.box].slots[picked.slot]!.id)} onClose={() => setPicked(null)} />}
         </section>
       </main>
       {showBoxes && (

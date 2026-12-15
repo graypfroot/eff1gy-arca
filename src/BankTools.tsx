@@ -45,7 +45,7 @@ const date = (iso: string) => {
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString();
 };
 
-export function EntryCard({ entry, onClose }: { entry: Entry; onClose: () => void }) {
+export function EntryCard({ entry, issues, onClose }: { entry: Entry; issues?: { text: string; severe: boolean }[]; onClose: () => void }) {
   const p = entry.portable;
   const rows: [string, string][] = [
     ["Level", String(p.level)],
@@ -72,6 +72,11 @@ export function EntryCard({ entry, onClose }: { entry: Entry; onClose: () => voi
           <div key={k}><dt>{k}</dt><dd>{v}</dd></div>
         ))}
       </dl>
+      {issues?.length ? (
+        <ul className="entry-issues">
+          {issues.map((x, i) => <li key={i} className={x.severe ? "bad" : ""}>{x.text}</li>)}
+        </ul>
+      ) : issues ? <p className="entry-ok">Looks legal in the game it came from</p> : null}
       <div className="entry-moves">
         {p.moves.filter((m) => m.id).map((m, i) => <span key={i}>{m.name ?? `#${m.id}`}</span>)}
       </div>

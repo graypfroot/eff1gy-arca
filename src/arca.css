@@ -72,3 +72,8 @@
 .entry-moves { display: flex; flex-wrap: wrap; gap: 6px; }
 .entry-moves span { padding: 3px 9px; border-radius: 999px; background: var(--well); border: 1px solid var(--border); font-size: 12px; }
 .head-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.slot .flag { position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: #e8b339; box-shadow: 0 0 0 2px var(--surface); }
+.slot .flag.bad { background: var(--bad); }
+.entry-issues { margin: 0 0 10px; padding-left: 18px; color: #e8b339; }
+.entry-issues .bad { color: var(--bad); }
+.entry-ok { margin: 0 0 10px; color: var(--good); }
