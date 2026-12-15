@@ -4,7 +4,9 @@ import { Icon } from "../eff1gy/src/components/Icon";
 import { Sprite } from "../eff1gy/src/components/Sprite";
 import { formName } from "../eff1gy/src/components/Storage";
 import { count, deposit, move, newBank, PER_BOX, readBank, rebuild, settle, withdraw, writeBank, type Bank, type Entry, type Spot } from "./bank";
-import { host, type Opened } from "./host";
+import { CloudPanel, SaveYourNumber } from "./CloudPanel";
+import { cloud, Conflict, keysFor, newNumber, type Keys } from "./cloud";
+import { host, type CloudLink, type Opened } from "./host";
 import logo from "../assets/logo.png";
 
 type Drag = { from: "save"; loc: Loc } | { from: "bank"; at: Spot } | null;
@@ -35,7 +37,16 @@ export function App() {
   const [toast, setToast] = useState<{ text: string; err?: boolean } | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [update, setUpdate] = useState<{ version: string; mac?: boolean } | null>(null);
+  const [bankRev, setBankRev] = useState(0);
+  const [link, setLink] = useState<CloudLink | null>(null);
+  const [keys, setKeys] = useState<Keys | null>(null);
+  const [cloudNote, setCloudNote] = useState("");
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [showCloud, setShowCloud] = useState(false);
+  const [fresh, setFresh] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<string | null>(null);
   const drag = useRef<Drag>(null);
+  const backedRev = useRef(0);
   const writing = useRef(Promise.resolve());
 
   const say = useCallback((text: string, err = false) => {
@@ -45,6 +56,7 @@ export function App() {
 
   const keepBank = useCallback((b: Bank) => {
     setRev((r) => r + 1);
+    setBankRev((r) => r + 1);
     writing.current = writing.current.then(() => host.saveBank(writeBank(b)).then(() => undefined)).catch((e) => say(`Arca couldn't save the bank: ${said(e)}`, true));
   }, [say]);
 
@@ -60,6 +72,85 @@ export function App() {
   }, [say]);
 
   useEffect(() => host.onUpdate(setUpdate), []);
+
+  useEffect(() => {
+    void host.getCloud().then(setLink);
+  }, []);
+
+  useEffect(() => {
+    if (!link) return setKeys(null);
+    let live = true;
+    void keysFor(link.number).then((k) => live && setKeys(k));
+    return () => {
+      live = false;
+    };
+  }, [link?.number]);
+
+  const linkTo = useCallback(async (next: CloudLink | null) => {
+    setLink(next);
+    await host.setCloud(next);
+  }, []);
+
+  const backup = useCallback(async (overwrite?: string | null) => {
+    if (!bank || !link || !keys) return;
+    const data = new TextEncoder().encode(writeBank(bank));
+    if (data.length > 15 * 1024 * 1024) return setCloudNote("The bank is too big to back up right now");
+    setCloudBusy(true);
+    try {
+      const etag = await cloud(keys).put("bank", data, overwrite === undefined ? link.etag : overwrite);
+      await linkTo({ number: link.number, etag });
+      setConflict(null);
+      setCloudNote(`Backed up at ${new Date().toLocaleTimeString()}`);
+    } catch (e) {
+      if (e instanceof Conflict) setConflict(e.etag ?? "");
+      setCloudNote(said(e));
+    } finally {
+      setCloudBusy(false);
+    }
+  }, [bank, link, keys, linkTo]);
+
+  useEffect(() => {
+    if (!link || !keys || conflict !== null || bankRev <= backedRev.current) return;
+    const t = setTimeout(() => {
+      backedRev.current = bankRev;
+      void backup();
+    }, 8000);
+    return () => clearTimeout(t);
+  }, [bankRev, link, keys, conflict, backup]);
+
+  const takeCloud = useCallback(async (number: string, k: Keys) => {
+    const got = await cloud(k).get("bank");
+    if (!got) return false;
+    const next = readBank(new TextDecoder().decode(got.data));
+    await linkTo({ number, etag: got.etag });
+    setBank(next);
+    await host.saveBank(writeBank(next));
+    setConflict(null);
+    setCloudNote(`Got ${count(next)} Pokémon from the cloud`);
+    return true;
+  }, [linkTo]);
+
+  const join = useCallback(async (number: string) => {
+    if (!bank) return;
+    setCloudBusy(true);
+    try {
+      const k = await keysFor(number);
+      const there = await cloud(k).get("bank");
+      if (there) {
+        const theirs = count(readBank(new TextDecoder().decode(there.data)));
+        if (count(bank) && !window.confirm(`The cloud has ${theirs} Pokémon. Swap the ${count(bank)} on this PC for those? (Arca keeps a backup of this PC's bank either way.)`)) return;
+        await takeCloud(number, k);
+      } else {
+        await linkTo({ number, etag: null });
+        setBankRev((r) => r + 1);
+        setCloudNote("Nothing in the cloud under that number yet, backing this bank up to it");
+      }
+    } catch (e) {
+      setCloudNote(said(e));
+    } finally {
+      setCloudBusy(false);
+    }
+  }, [bank, takeCloud, linkTo]);
 
   const open = useCallback(async () => {
     if (dirty && !window.confirm(`${file?.name} has changes that aren't saved. Open another save anyway?`)) return;
@@ -158,11 +249,50 @@ export function App() {
 
   return (
     <div className="arca">
+      {fresh && (
+        <SaveYourNumber
+          number={fresh}
+          onDone={() => {
+            const n = fresh;
+            setFresh(null);
+            void linkTo({ number: n, etag: null }).then(() => setBankRev((r) => r + 1));
+            setCloudNote("Turning on, first backup in a few seconds");
+          }}
+        />
+      )}
+      {showCloud && !fresh && (
+        <CloudPanel
+          number={link?.number ?? null}
+          status={cloudNote || (link?.etag ? "Backed up" : "Not backed up yet")}
+          busy={cloudBusy}
+          onStart={() => setFresh(newNumber())}
+          onJoin={(n) => void join(n)}
+          onBackup={() => void backup()}
+          onLeave={() => {
+            if (window.confirm("This only takes the number off this PC. Your cloud backup stays. Make sure you have the number saved, you'll need it to get back in.")) void linkTo(null);
+          }}
+          onForget={() => {
+            if (!keys || !window.confirm("Delete your cloud backup for good? The bank on this PC stays.")) return;
+            setCloudBusy(true);
+            void cloud(keys).forget().then(() => linkTo(null)).then(() => setCloudNote("Cloud backup deleted")).catch((e) => setCloudNote(said(e))).finally(() => setCloudBusy(false));
+          }}
+          onClose={() => setShowCloud(false)}
+        />
+      )}
+      {conflict !== null && link && keys && (
+        <div className="arca-update warn">
+          <span>Your cloud backup changed on another computer.</span>
+          <button className="btn sm" disabled={cloudBusy} onClick={() => void takeCloud(link.number, keys).catch((e) => say(said(e), true))}>Use the cloud one</button>
+          <button className="btn sm ghost" disabled={cloudBusy} onClick={() => void backup(conflict || null)}>Keep this PC's</button>
+        </div>
+      )}
+
       <header className="arca-top">
         <img className="arca-logo" src={logo} alt="" />
         <b>Arca</b>
         <span className="count">{count(bank)} Pokémon</span>
         <span className="grow" />
+        <button className={"btn cloud-btn" + (link ? (conflict !== null ? " warn" : " on") : "")} onClick={() => setShowCloud(true)}>Cloud</button>
         <button className="btn" onClick={() => void open()}>Open Save…</button>
         <button className="btn primary" disabled={!dirty} onClick={() => void write()}>Save</button>
       </header>

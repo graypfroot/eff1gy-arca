@@ -53,6 +53,21 @@ ipcMain.handle("save:write", (_e, file, data) => {
 
 ipcMain.handle("app:folder", () => home());
 
+const cloudFile = () => path.join(home(), "cloud.json");
+ipcMain.handle("cloud:get", () => {
+  try {
+    return JSON.parse(fs.readFileSync(cloudFile(), "utf8"));
+  } catch {
+    return null;
+  }
+});
+ipcMain.handle("cloud:set", (_e, value) => {
+  fs.mkdirSync(home(), { recursive: true });
+  if (value && typeof value.number === "string") writeSafe(cloudFile(), JSON.stringify({ number: value.number, etag: typeof value.etag === "string" ? value.etag : null }));
+  else fs.rmSync(cloudFile(), { force: true });
+  return true;
+});
+
 let updater = null;
 let ready = null;
 // windows and linux update in the background and swap in when you hit restart, mac just gets told

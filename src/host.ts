@@ -11,10 +11,18 @@ interface Bridge {
   writeSave(file: string, data: Uint8Array): Promise<boolean>;
   onUpdate(fn: (info: { version: string; mac?: boolean }) => void): void;
   installUpdate(): Promise<void>;
+  getCloud(): Promise<CloudLink | null>;
+  setCloud(value: CloudLink | null): Promise<boolean>;
+}
+
+export interface CloudLink {
+  number: string;
+  etag: string | null;
 }
 
 const bridge = (window as unknown as { arca?: Bridge }).arca;
 const KEY = "eff1gy-arca-bank";
+const CLOUD_KEY = "eff1gy-arca-cloud";
 
 const pick = () =>
   new Promise<Opened | null>((resolve) => {
@@ -44,5 +52,8 @@ export const host = {
   openSave: () => (bridge ? bridge.openSave() : pick()),
   onUpdate: (fn: (info: { version: string; mac?: boolean }) => void) => bridge?.onUpdate(fn),
   installUpdate: () => bridge?.installUpdate(),
+  getCloud: async (): Promise<CloudLink | null> => (bridge ? bridge.getCloud() : JSON.parse(localStorage.getItem(CLOUD_KEY) ?? "null")),
+  setCloud: (value: CloudLink | null) =>
+    bridge ? bridge.setCloud(value) : Promise.resolve((value ? localStorage.setItem(CLOUD_KEY, JSON.stringify(value)) : localStorage.removeItem(CLOUD_KEY), true)),
   writeSave: (file: Opened, data: Uint8Array) => (bridge && file.path ? bridge.writeSave(file.path, data) : Promise.resolve((download(file.name, data), true))),
 };
