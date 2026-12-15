@@ -4,7 +4,7 @@
 
 *the bank.*
 
-this is a direct counter to pokemon bank and pokemon home. bank charged you every year, only ran on a 3ds, and since the eshop closed you can't even get it unless you already had it. home wants a nintendo account, holds 30 pokemon unless you pay for premium, and anything from the 3ds games goes in one way and never comes back out. both make you jump through hoops and pull your hair out just to move your pokemon around. arca is free, there's no account, and it moves them whichever way you want.
+this is a direct counter to pokemon bank and pokemon home. bank charged you every year, only ran on a 3ds, and since the eshop closed you can't even get it unless you already had it, or you've got cfw and go digging, and even that's a whole chore. home wants a nintendo account, holds 30 pokemon unless you pay for premium, and anything from the 3ds games goes in one way and never comes back out. both make you jump through hoops and pull your hair out just to move your pokemon around. arca is free, there's no account, and it moves them whichever way you want.
 
 open a save from any game [eff1gy](https://github.com/graypfroot/eff1gy) reads, drag pokemon into arca, open another save, drag them back out. any direction works, emerald into platinum or scarlet into red, as long as the game has that species.
 
