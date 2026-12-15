@@ -162,7 +162,7 @@ function open() {
     minWidth: 900,
     minHeight: 600,
     title: "Eff1gy Arca",
-    icon: path.join(__dirname, "..", "assets", "logo.png"),
+    icon: path.join(__dirname, "..", "build", "icon.png"),
     backgroundColor: "#16161a",
     autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
