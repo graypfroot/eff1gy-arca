@@ -2,6 +2,9 @@ import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes, ra
 import { mkdir, readFile, rename, rm, statfs, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
+import { makeRelay } from "./link-relay.mjs";
+
+export { LINK } from "./link-relay.mjs";
 
 const MB = 1024 * 1024;
 export const LIMITS = {
@@ -108,7 +111,7 @@ export function makeServer({ root, check, checkEntry, now = () => Date.now(), tr
       "cache-control": "no-store",
       "x-content-type-options": "nosniff",
       "access-control-allow-origin": "*",
-      "access-control-expose-headers": "etag",
+      "access-control-expose-headers": "etag, x-link-id",
       ...headers,
     });
     res.end(data);
@@ -220,6 +223,8 @@ export function makeServer({ root, check, checkEntry, now = () => Date.now(), tr
     return send(res, 405, { error: "nope" });
   }
 
+  const relay = makeRelay({ now, send, readBody, tooMany, ipOf });
+
   async function handle(req, res) {
     if (req.method === "OPTIONS") {
       return send(res, 204, undefined, {
@@ -229,9 +234,10 @@ export function makeServer({ root, check, checkEntry, now = () => Date.now(), tr
       });
     }
     const url = new URL(req.url ?? "/", "http://x");
-    if (url.pathname === "/v1/ping") return send(res, 200, { app: "eff1gy-arca", v: 4, trades: typeof checkEntry === "function", receipts: true });
+    if (url.pathname === "/v1/ping") return send(res, 200, { app: "eff1gy-arca", v: 5, trades: typeof checkEntry === "function", receipts: true, link: true });
     if (tooMany(hits, ipOf(req), LIMITS.perMinute, 60_000)) return send(res, 429, { error: "slow down" });
     if (url.pathname === "/v1/trades" || url.pathname.startsWith("/v1/trades/")) return trades(req, res, url);
+    if (url.pathname === "/v1/link" || url.pathname.startsWith("/v1/link/")) return relay.handle(req, res, url);
 
     const who = accountOf(req);
     if (!who) return send(res, 401, { error: "no account" });
