@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { openSave, type SaveFile } from "../eff1gy/src/lib";
 import { BUILDERS } from "../eff1gy/tests/all-fixtures";
-import { count, deposit, free, move, newBank, readBank, rebuild, settle, withdraw, writeBank, type Entry } from "../src/bank";
+import { count, deposit, free, move, newBank, readBank, rebuild, rehome, release, settle, unplace, withdraw, writeBank, type Entry } from "../src/bank";
 
 const open = (kind: string) => openSave(BUILDERS[kind](), `${kind}.sav`);
 
@@ -102,9 +102,47 @@ describe("withdrawing", () => {
     const crashed = readBank(writeBank(bank));
     expect(count(crashed)).toBe(1);
     expect(crashed.boxes[0].slots[0]?.portable.species).toBe(25);
-    settle(bank);
+    settle(bank, new Set([out!.id]));
     expect(count(readBank(writeBank(bank)))).toBe(0);
     expect(withdraw(bank, { box: 0, slot: 5 })).toBeNull();
+  });
+
+  it("only lets go of the ones that went into the save that got written", async () => {
+    const e = await open("e");
+    const bank = newBank();
+    deposit(bank, e, mon(e, 25), { box: 0, slot: 0 });
+    deposit(bank, e, mon(e, 133), { box: 0, slot: 1 });
+    const first = withdraw(bank, { box: 0, slot: 0 })!;
+    const later = withdraw(bank, { box: 0, slot: 1 })!;
+    settle(bank, new Set([first.id]));
+    expect(bank.held?.map((x) => x.id)).toEqual([later.id]);
+  });
+
+  it("puts everything back when the save they went into is dropped", async () => {
+    const e = await open("e");
+    const bank = newBank();
+    deposit(bank, e, mon(e, 25), { box: 0, slot: 3 });
+    const out = withdraw(bank, { box: 0, slot: 3 })!;
+    const came = deposit(bank, e, mon(e, 133), { box: 0, slot: 4 }) as Entry;
+    release(bank, new Map([[out.id, { box: 0, slot: 3 }]]));
+    unplace(bank, new Set([came.id]));
+    expect(bank.boxes[0].slots[3]?.id).toBe(out.id);
+    expect(bank.boxes[0].slots[4]).toBeNull();
+    expect(bank.held).toEqual([]);
+  });
+
+  it("never drops a held pokemon when the bank is full, it waits for room", async () => {
+    const e = await open("e");
+    const bank = newBank();
+    deposit(bank, e, mon(e, 25), { box: 0, slot: 0 });
+    const out = withdraw(bank, { box: 0, slot: 0 })!;
+    const filler = bank.held![0];
+    for (const box of bank.boxes) box.slots = box.slots.map(() => ({ ...filler, id: Math.random().toString(36) }));
+    const full = readBank(writeBank(bank));
+    expect(full.held?.map((x) => x.id)).toEqual([out.id]);
+    full.boxes[7].slots[2] = null;
+    expect(rehome(full)).toBe(0);
+    expect((full.boxes[7].slots[2] as Entry | null)?.id).toBe(out.id);
   });
 });
 

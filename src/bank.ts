@@ -83,8 +83,38 @@ export function withdraw(bank: Bank, at: Spot): Entry | null {
   return e;
 }
 
-export function settle(bank: Bank) {
-  bank.held = [];
+// the save they went into got written, so they live there now
+export function settle(bank: Bank, ids: Set<string>) {
+  bank.held = (bank.held ?? []).filter((e) => !ids.has(e.id));
+}
+
+// the save they went into was never written, so they come home, to the same spot if it's still free
+export function release(bank: Bank, back: Map<string, Spot>) {
+  for (const e of [...(bank.held ?? [])]) {
+    const was = back.get(e.id);
+    if (!was) continue;
+    const at = bank.boxes[was.box]?.slots[was.slot] === null ? was : free(bank);
+    if (!at) continue;
+    bank.boxes[at.box].slots[at.slot] = e;
+    bank.held = bank.held!.filter((x) => x !== e);
+  }
+}
+
+// deposits from a save that was never written are still in that save, so they leave the bank again
+export function unplace(bank: Bank, ids: Set<string>) {
+  for (const box of bank.boxes) box.slots = box.slots.map((e) => (e && ids.has(e.id) ? null : e));
+}
+
+// held pokemon that don't belong to an open save go back into the boxes as soon as there's room
+export function rehome(bank: Bank, keep: Set<string> = new Set()) {
+  for (const e of [...(bank.held ?? [])]) {
+    if (keep.has(e.id)) continue;
+    const at = free(bank);
+    if (!at) break;
+    bank.boxes[at.box].slots[at.slot] = e;
+    bank.held = bank.held!.filter((x) => x !== e);
+  }
+  return (bank.held ?? []).filter((e) => !keep.has(e.id)).length;
 }
 
 export function move(bank: Bank, from: Spot, to: Spot) {
@@ -115,10 +145,8 @@ export function readBank(text: string): Bank {
       if (isEntry(e)) bank.boxes[b].slots[s] = e;
     });
   });
-  for (const e of Array.isArray(raw.held) ? raw.held : []) {
-    const at = isEntry(e) ? free(bank) : null;
-    if (at) bank.boxes[at.box].slots[at.slot] = e as Entry;
-  }
+  bank.held = (Array.isArray(raw.held) ? raw.held : []).filter(isEntry);
+  rehome(bank);
   return bank;
 }
 

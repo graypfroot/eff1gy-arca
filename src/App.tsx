@@ -3,7 +3,7 @@ import { openSave, PARTY, type Loc, type Mon, type SaveFile } from "../eff1gy/sr
 import { Icon } from "../eff1gy/src/components/Icon";
 import { Sprite } from "../eff1gy/src/components/Sprite";
 import { formName } from "../eff1gy/src/components/Storage";
-import { asEntry, count, deposit, free, move, newBank, PER_BOX, readBank, rebuild, settle, withdraw, writeBank, type Bank, type Entry, type Spot } from "./bank";
+import { asEntry, count, deposit, free, move, newBank, PER_BOX, readBank, rebuild, rehome, release, settle, unplace, withdraw, writeBank, type Bank, type Entry, type Spot } from "./bank";
 import { CloudPanel, SaveYourNumber } from "./CloudPanel";
 import { OpenDialog } from "./OpenDialog";
 import { BoxPicker, EntryCard, hits, matches } from "./BankTools";
@@ -61,6 +61,9 @@ export function App() {
   const drag = useRef<Drag>(null);
   const backedRev = useRef(0);
   const writing = useRef(Promise.resolve());
+  // what moved between the bank and the open save since it was last written, so it can be undone if that save gets dropped
+  const session = useRef({ held: new Map<string, Spot>(), placed: new Set<string>() });
+  const saving = useRef(false);
 
   const say = useCallback((text: string, err = false) => {
     setToast({ text, err });
@@ -68,15 +71,25 @@ export function App() {
   }, []);
 
   const keepBank = useCallback((b: Bank) => {
+    rehome(b, new Set(session.current.held.keys()));
     setRev((r) => r + 1);
     setBankRev((r) => r + 1);
-    writing.current = writing.current.then(() => host.saveBank(writeBank(b)).then(() => undefined)).catch((e) => say(`Arca couldn't save the bank: ${said(e)}`, true));
+    const done = writing.current.then(() => host.saveBank(writeBank(b)));
+    writing.current = done.then(() => undefined, (e) => say(`Arca couldn't save the bank: ${said(e)}`, true));
+    return done.then(() => true, () => false);
+  }, [say]);
+
+  const busy = useCallback(() => {
+    if (saving.current) say("Hang on, the save is still being written", true);
+    return saving.current;
   }, [say]);
 
   useEffect(() => {
     void host.loadBank().then((text) => {
       try {
-        setBank(text ? readBank(text) : newBank());
+        const b = text ? readBank(text) : newBank();
+        setBank(b);
+        if (b.held?.length) say(`${b.held.length} Pokémon are waiting for room in Arca. Free up some spots and they'll come back.`, true);
       } catch (e) {
         say(said(e), true);
         setBank(newBank());
@@ -130,12 +143,13 @@ export function App() {
 
   const backup = useCallback(async (overwrite?: string | null) => {
     if (!bank || !link || !keys) return;
-    const data = new TextEncoder().encode(writeBank(bank));
+    const text = writeBank(bank);
+    const data = new TextEncoder().encode(text);
     if (data.length > 15 * 1024 * 1024) return setCloudNote("The bank is too big to back up right now");
     setCloudBusy(true);
     try {
       const etag = await cloud(keys).put("bank", data, overwrite === undefined ? link.etag : overwrite);
-      await linkTo({ number: link.number, etag, synced: await hashOf(writeBank(bank)) });
+      await linkTo({ number: link.number, etag, synced: await hashOf(text) });
       setConflict(null);
       setCloudNote(`Backed up at ${new Date().toLocaleTimeString()}`);
     } catch (e) {
@@ -194,6 +208,7 @@ export function App() {
     try {
       const items = await host.takeInbox();
       if (!items.length) return;
+      const have = new Set([...bank.boxes.flatMap((b) => b.slots), ...(bank.held ?? [])].map((e) => e?.id));
       const done: string[] = [];
       let got = 0;
       for (const it of items) {
@@ -201,21 +216,19 @@ export function App() {
         try {
           e = asEntry(JSON.parse(it.text));
         } catch {}
-        if (!e) {
-          done.push(it.name);
-          continue;
+        if (e && !have.has(e.id)) {
+          const at = free(bank);
+          if (!at) break;
+          bank.boxes[at.box].slots[at.slot] = e;
+          have.add(e.id);
+          got++;
         }
-        const at = free(bank);
-        if (!at) break;
-        bank.boxes[at.box].slots[at.slot] = e;
         done.push(it.name);
-        got++;
       }
-      if (got) {
-        keepBank(bank);
-        await writing.current;
-        say(`${got} Pokémon arrived from Eff1gy`);
-      }
+      if (!done.length) return;
+      // the inbox only lets go once the bank holding them is safely on disk
+      if (!(await keepBank(bank))) return;
+      if (got) say(`${got} Pokémon arrived from Eff1gy`);
       await host.inboxDone(done);
     } finally {
       pulling.current = false;
@@ -230,7 +243,7 @@ export function App() {
   }, [pullInbox]);
 
   const editInEff1gy = useCallback(async () => {
-    if (!file?.path) return;
+    if (!file?.path || busy()) return;
     if (dirty) return say("Save first, then open it in Eff1gy", true);
     try {
       await host.openInEff1gy(file.path);
@@ -240,7 +253,7 @@ export function App() {
     } catch (e) {
       say(said(e), true);
     }
-  }, [file, dirty, say]);
+  }, [file, dirty, say, busy]);
 
   const join = useCallback(async (number: string) => {
     if (!bank) return;
@@ -264,11 +277,23 @@ export function App() {
     }
   }, [bank, takeCloud, linkTo]);
 
+  // the open save is being dropped without writing, so everything that moved in or out of it goes back
+  const rollback = useCallback(() => {
+    const { held, placed } = session.current;
+    if (!bank || (!held.size && !placed.size)) return;
+    release(bank, held);
+    unplace(bank, placed);
+    session.current = { held: new Map(), placed: new Set() };
+    keepBank(bank);
+  }, [bank, keepBank]);
+
   const openFrom = useCallback(async (get: () => Promise<Opened | null>) => {
+    if (busy()) return;
     try {
       const got = await get();
       if (!got) return;
       const s = await openSave(got.data, got.name);
+      rollback();
       setSave(s);
       setFile(got);
       setSaveBox(Math.min(s.currentBox, s.boxes.length - 1));
@@ -277,18 +302,22 @@ export function App() {
     } catch (e) {
       say(said(e), true);
     }
-  }, [say]);
+  }, [say, busy, rollback]);
 
   const open = useCallback(async () => {
+    if (busy()) return;
     if (dirty && !window.confirm(`${file?.name} has changes that aren't saved. Open another save anyway?`)) return;
     if (host.desktop) setShowOpen(true);
     else await openFrom(() => host.openSave());
-  }, [dirty, file, openFrom]);
+  }, [dirty, file, openFrom, busy]);
 
   const openLink = useCallback((t: LinkTarget) => openFrom(async () => ({ path: "", name: `${t.game} on your ${t.console}`, data: await host.linkGet(t), link: t })), [openFrom]);
 
   const write = useCallback(async () => {
-    if (!save || !file || !bank) return;
+    if (!save || !file || !bank || saving.current) return;
+    saving.current = true;
+    const held = new Set(session.current.held.keys());
+    const placed = new Set(session.current.placed);
     try {
       const bytes = save.export();
       if (file.link) {
@@ -302,11 +331,15 @@ export function App() {
       } else await host.writeSave(file, bytes);
       setSave(await openSave(bytes, file.name));
       setDirty(false);
-      settle(bank);
+      settle(bank, held);
+      for (const id of held) session.current.held.delete(id);
+      for (const id of placed) session.current.placed.delete(id);
       keepBank(bank);
       say(host.desktop ? `Saved ${file.name}` : `Downloaded ${file.name}`);
     } catch (e) {
       say(`Couldn't save: ${said(e)}`, true);
+    } finally {
+      saving.current = false;
     }
   }, [save, file, bank, keepBank, say]);
 
@@ -314,7 +347,7 @@ export function App() {
     const d = drag.current;
     drag.current = null;
     setOver(null);
-    if (!d || !bank) return;
+    if (!d || !bank || busy()) return;
     if (d.from === "bank" && target.to === "bank") {
       move(bank, d.at, target.at);
       keepBank(bank);
@@ -334,6 +367,7 @@ export function App() {
       if (bank.boxes[target.at.box].slots[target.at.slot]) return say("That spot in Arca is taken", true);
       const got = deposit(bank, save, m, target.at);
       if ("error" in got) return say(got.error, true);
+      session.current.placed.add(got.id);
       save.set(d.loc, null);
       setDirty(true);
       keepBank(bank);
@@ -347,41 +381,50 @@ export function App() {
       if (!got.mon) return say(got.reason ?? "That Pokémon can't go into this game", true);
       save.set(target.loc, got.mon);
       withdraw(bank, d.at);
+      session.current.held.set(e.id, d.at);
       setDirty(true);
       keepBank(bank);
       if (got.dropped.length) say(`Left behind, this game doesn't have them: ${got.dropped.join(", ")}`);
     }
-  }, [bank, save, keepBank, say]);
+  }, [bank, save, keepBank, say, busy]);
 
   const allToArca = useCallback(() => {
-    if (!save || !bank) return;
-    const locs = party ? save.party.map((_, i) => ({ box: PARTY, index: i })).reverse() : save.boxes[saveBox].slots.map((_, i) => ({ box: saveBox, index: i }));
-    let moved = 0;
+    if (!save || !bank || busy()) return;
+    const locs = party ? save.party.map((_, i) => ({ box: PARTY, index: i })) : save.boxes[saveBox].slots.map((_, i) => ({ box: saveBox, index: i }));
     let left = 0;
-    for (const loc of locs) {
+    const can = locs.filter((loc) => {
       const m = save.get(loc);
-      if (!m || m.bad || !save.canClear(loc)) {
-        if (m) left++;
-        continue;
-      }
+      if (m && (m.bad || !save.canClear(loc))) left++;
+      return m && !m.bad && save.canClear(loc);
+    });
+    // the party has to keep one
+    if (party && can.length && can.length >= save.party.length) {
+      can.shift();
+      left++;
+    }
+    const gone: Loc[] = [];
+    for (const loc of can) {
       const at = free(bank, { box: bankBox, slot: 0 });
       if (!at) break;
-      const got = deposit(bank, save, m, at);
+      const got = deposit(bank, save, save.get(loc)!, at);
       if ("error" in got) {
         left++;
         continue;
       }
-      save.set(loc, null);
-      moved++;
+      session.current.placed.add(got.id);
+      gone.push(loc);
     }
+    // gen 1 and 2 boxes close up the gap when one leaves, so clear from the back
+    for (const loc of gone.reverse()) save.set(loc, null);
+    const moved = gone.length;
     if (!moved) return say(left ? "Nothing could move" : "Nothing to move", !!left);
     setDirty(true);
     keepBank(bank);
     say(`Moved ${moved} into Arca${left ? `, ${left} stayed` : ""}`);
-  }, [save, bank, party, saveBox, bankBox, keepBank, say]);
+  }, [save, bank, party, saveBox, bankBox, keepBank, say, busy]);
 
   const allToSave = useCallback(() => {
-    if (!save || !bank) return;
+    if (!save || !bank || busy()) return;
     const box = bank.boxes[bankBox];
     let moved = 0;
     const why = new Set<string>();
@@ -398,6 +441,7 @@ export function App() {
       }
       save.set(loc, got.mon);
       withdraw(bank, { box: bankBox, slot: i });
+      session.current.held.set(e.id, { box: bankBox, slot: i });
       moved++;
     }
     if (moved) {
@@ -405,7 +449,7 @@ export function App() {
       keepBank(bank);
     }
     say(moved ? `Moved ${moved} into the save${why.size ? `. Some stayed: ${[...why].join(", ")}` : ""}` : why.size ? [...why].join(", ") : "No room or nothing to move", !moved);
-  }, [save, bank, party, saveBox, bankBox, keepBank, say]);
+  }, [save, bank, party, saveBox, bankBox, keepBank, say, busy]);
 
   const slotProps = (key: string, start: Drag, target: Parameters<typeof drop>[0], filled: boolean) => ({
     draggable: filled,
