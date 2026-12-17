@@ -11,6 +11,7 @@ Things worth reporting:
 - losing, swapping or doubling Pokémon through the cloud or a friend trade
 - reading what goes through the Eff1gy Link relay, or getting past the console's yes or no
 - a save or bank file that makes Arca run code or touch files it shouldn't
+- seeing a Samle profile or dex without being accepted as a friend, or getting a nasty name past the filter
 
 Say what you did and which version. Don't send your real Arca number, make a fresh one to show it with. This is a hobby project, so it can take a few days to get an answer.
 

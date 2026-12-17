@@ -46,6 +46,10 @@ on a second pc, type the same number and arca keeps both in sync. it grabs the n
 - when [bytte](https://github.com/graypfroot/eff1gy-bytte) trades with your bank, the server also keeps the last 200 trade receipts next to it. they're just random ids, so bytte can ask whether an upload landed when the connection dropped
 - the same server passes eff1gy link sessions along when someone edits their 3ds from a phone. those are sealed between the phone and the 3ds, and only kept in memory while the session lasts
 
+## samle friends
+
+the same server holds [samle](https://github.com/graypfroot/eff1gy-samle)'s friend profiles. a name, a trainer picture, a few things picked from lists, a dex summary and who's friends with who. no saves, no pokemon, and only people someone accepted ever see a profile. it all lives in `server/samle-friends.mjs`.
+
 ## the other apps
 
 - [eff1gy](https://github.com/graypfroot/eff1gy) is the save editor all of this is built on

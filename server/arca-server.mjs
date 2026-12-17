@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, rm, statfs, writeFile } from "node:fs/promises
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { makeRelay } from "./link-relay.mjs";
+import { makeFriends } from "./samle-friends.mjs";
 
 export { LINK } from "./link-relay.mjs";
 
@@ -234,10 +235,11 @@ export function makeServer({ root, check, checkEntry, now = () => Date.now(), tr
       });
     }
     const url = new URL(req.url ?? "/", "http://x");
-    if (url.pathname === "/v1/ping") return send(res, 200, { app: "eff1gy-arca", v: 5, trades: typeof checkEntry === "function", receipts: true, link: true });
+    if (url.pathname === "/v1/ping") return send(res, 200, { app: "eff1gy-arca", v: 5, trades: typeof checkEntry === "function", receipts: true, link: true, samle: true });
     if (tooMany(hits, ipOf(req), LIMITS.perMinute, 60_000)) return send(res, 429, { error: "slow down" });
     if (url.pathname === "/v1/trades" || url.pathname.startsWith("/v1/trades/")) return trades(req, res, url);
     if (url.pathname === "/v1/link" || url.pathname.startsWith("/v1/link/")) return relay.handle(req, res, url);
+    if (url.pathname.startsWith("/v1/samle/")) return friends(req, res, url);
 
     const who = accountOf(req);
     if (!who) return send(res, 401, { error: "no account" });
@@ -319,6 +321,8 @@ export function makeServer({ root, check, checkEntry, now = () => Date.now(), tr
 
     return send(res, 405, { error: "nope" });
   }
+
+  const friends = makeFriends({ root, now, locked, tooMany, ipOf, send, readBody, writeAtomic, freeDisk });
 
   return createServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, (req, res) => {
     handle(req, res).catch((e) => {
