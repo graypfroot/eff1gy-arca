@@ -1,3 +1,4 @@
+import type { UpdateStatus } from "../eff1gy/src/desktop";
 import type { LinkTarget } from "../eff1gy/src/components/ConsoleSaves";
 import { desktop } from "../eff1gy/src/desktop";
 import { links } from "../eff1gy/src/lib/link";
@@ -15,8 +16,11 @@ interface Bridge {
   openSave(): Promise<Opened | null>;
   writeSave(file: string, data: Uint8Array): Promise<boolean>;
   saveHash(file: string): Promise<string | null>;
-  onUpdate(fn: (info: { version: string; mac?: boolean }) => void): void;
+  onUpdate(fn: (s: UpdateStatus) => void): void;
   installUpdate(): Promise<void>;
+  checkUpdates(): Promise<UpdateStatus>;
+  updateState(): Promise<UpdateStatus>;
+  version(): Promise<string>;
   getCloud(): Promise<CloudLink | null>;
   setDirty(on: boolean): void;
   checkBank(list: { id: string; ext: string; data: string; game: string }[]): Promise<Flag[]>;
@@ -69,7 +73,10 @@ export const host = {
   saveBank: (text: string) => (bridge ? bridge.saveBank(text) : Promise.resolve((localStorage.setItem(KEY, text), true))),
   openSave: () => (bridge ? bridge.openSave() : pick()),
   saveHash: (file: string): Promise<string | null> => (bridge ? bridge.saveHash(file) : Promise.resolve(null)),
-  onUpdate: (fn: (info: { version: string; mac?: boolean }) => void) => bridge?.onUpdate(fn),
+  onUpdate: (fn: (s: UpdateStatus) => void) => bridge?.onUpdate(fn),
+  checkUpdates: async (): Promise<UpdateStatus> => (bridge ? bridge.checkUpdates() : { state: "unavailable" }),
+  updateState: async (): Promise<UpdateStatus> => (bridge ? bridge.updateState() : { state: "unavailable" }),
+  version: async () => (bridge ? bridge.version() : ""),
   installUpdate: () => bridge?.installUpdate(),
   checks: !!bridge,
   takeInbox: () => (bridge ? bridge.takeInbox() : Promise.resolve([])),

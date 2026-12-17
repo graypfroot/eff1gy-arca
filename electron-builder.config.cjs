@@ -10,7 +10,7 @@ const config = {
   },
   directories: { output: "release", buildResources: "build" },
   asarUnpack: ["electron/checker/**"],
-  files: ["dist/**", "electron/**", "eff1gy/electron/link.cjs", "eff1gy/electron/install.cjs", "eff1gy/electron/emulators.cjs", "build/icon.png", "assets/logo.png", "package.json"],
+  files: ["dist/**", "electron/**", "eff1gy/electron/link.cjs", "eff1gy/electron/install.cjs", "eff1gy/electron/emulators.cjs", "eff1gy/electron/updates.cjs", "build/icon.png", "assets/logo.png", "package.json"],
   win: { target: ["nsis"], icon: "build/icon.png" },
   nsis: { oneClick: true, artifactName: "Arca-Setup.${ext}", perMachine: false, deleteAppDataOnUninstall: false },
   mac: { target: [{ target: "dmg", arch: ["universal"] }], icon: "build/icon.png", category: "public.app-category.utilities", identity: "-", hardenedRuntime: false },

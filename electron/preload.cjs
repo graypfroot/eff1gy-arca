@@ -36,4 +36,7 @@ contextBridge.exposeInMainWorld("arca", {
   setCloud: (value) => ipcRenderer.invoke("cloud:set", value),
   onUpdate: (fn) => ipcRenderer.on("update", (_e, info) => fn(info)),
   installUpdate: () => ipcRenderer.invoke("update:install"),
+  checkUpdates: () => ipcRenderer.invoke("update:check"),
+  updateState: () => ipcRenderer.invoke("update:state"),
+  version: () => ipcRenderer.invoke("app:version"),
 });

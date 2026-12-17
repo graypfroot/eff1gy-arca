@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { openSave, PARTY, type Loc, type Mon, type SaveFile } from "../eff1gy/src/lib";
 import { readingTime, useAccess, useZoomKeys } from "../eff1gy/src/access";
 import { AccessDialog } from "../eff1gy/src/components/Access";
+import { AppAbout } from "../eff1gy/src/components/Updates";
+import type { UpdateStatus } from "../eff1gy/src/desktop";
 import { Icon } from "../eff1gy/src/components/Icon";
 import { MenuPanel, type MenuEntry } from "../eff1gy/src/components/Menu";
 import { SlotGrid } from "../eff1gy/src/components/SlotGrid";
@@ -66,7 +68,9 @@ export function App() {
   const [flags, setFlags] = useState<Map<string, Flag["issues"]>>(new Map());
   const [events, setEvents] = useState<Map<string, string>>(new Map());
   const checked = useRef(new Map<string, string>());
-  const [update, setUpdate] = useState<{ version: string; mac?: boolean } | null>(null);
+  const [update, setUpdate] = useState<UpdateStatus | null>(null);
+  const [about, setAbout] = useState(false);
+  const [version, setVersion] = useState("");
   const [bankRev, setBankRev] = useState(0);
   const [link, setLink] = useState<CloudLink | null>(null);
   const [keys, setKeys] = useState<Keys | null>(null);
@@ -120,7 +124,11 @@ export function App() {
     });
   }, [say]);
 
-  useEffect(() => host.onUpdate(setUpdate), []);
+  useEffect(() => {
+    host.onUpdate(setUpdate);
+    void host.updateState().then(setUpdate);
+    void host.version().then(setVersion);
+  }, []);
   useEffect(() => host.setDirty(dirty), [dirty]);
 
   // legality runs in the background on anything new or changed
@@ -579,16 +587,17 @@ export function App() {
         <h1>Arca</h1>
         <span className="count">{count(bank)} Pokémon</span>
         <span className="grow" />
+        <button className="btn ghost" onClick={() => setAbout(true)}>About</button>
         <button className="btn ghost" onClick={() => setAccess(true)}>Accessibility</button>
         <button className={"btn cloud-btn" + (link ? (conflict !== null ? " warn" : " on") : "")} onClick={() => setShowCloud(true)}>Cloud</button>
         <button className="btn" onClick={() => void open()}>Open Save…</button>
         <button className="btn primary" disabled={!dirty} onClick={() => void write()}>Save</button>
       </header>
 
-      {update && (
+      {update && (update.state === "ready" || update.state === "available") && (
         <div className="arca-update">
           <span>Arca {update.version} is out.</span>
-          {update.mac ? (
+          {update.state === "available" ? (
             <a href="https://github.com/graypfroot/eff1gy-arca/releases/latest" target="_blank" rel="noreferrer">Get it</a>
           ) : (
             <button className="btn sm primary" disabled={dirty} title={dirty ? "Save first" : undefined} onClick={() => void host.installUpdate()}>Restart</button>
@@ -685,6 +694,12 @@ export function App() {
       )}
 
       {access && <AccessDialog onClose={() => setAccess(false)} />}
+      {about && (
+        <AppAbout name="Eff1gy Arca" logo={logo} version={version} status={update} repo="eff1gy-arca" onClose={() => setAbout(false)}
+          onCheck={() => void host.checkUpdates().then(setUpdate)} onInstall={() => (dirty && update?.state === "ready" ? say("Save first, then restart", true) : void host.installUpdate())}>
+          <p>Your free Pokémon bank. Bob's Burgers is © Fox.</p>
+        </AppAbout>
+      )}
       {menu && <MenuPanel label="Pokémon" items={menuItems(menu.place)} x={menu.x} y={menu.y} byKeys={menu.byKeys} onClose={() => setMenu(null)} />}
       <Toasts list={toast ? [toast] : []} onDrop={() => setToast(null)} />
     </div>

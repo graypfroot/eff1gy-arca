@@ -17,7 +17,7 @@ open a save from any game [eff1gy](https://github.com/graypfroot/eff1gy) reads, 
 | ubuntu, debian, mint, pop!_os | [Arca-ubuntu.deb](https://github.com/graypfroot/eff1gy-arca/releases/latest/download/Arca-ubuntu.deb) |
 | any other linux | [Arca-linux.AppImage](https://github.com/graypfroot/eff1gy-arca/releases/latest/download/Arca-linux.AppImage) |
 
-windows and linux update themselves, arca shows a restart button when a new one's ready. mac just tells you there's a new version and links you here. the mac app isn't signed by apple, so the first time, right-click it and pick open.
+windows and linux update themselves, arca shows a restart button when a new one's ready. mac just tells you there's a new version and links you here. to check right now, it's in about at the top. the mac app isn't signed by apple, so the first time, right-click it and pick open.
 
 > **Not for competitive play.** Eff1gy does not approve of cheating in competitive games. Do not use genned pokemon in competitive play.
 
