@@ -1,0 +1,40 @@
+name: Something's wrong
+description: Arca broke, or did something it shouldn't have
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what Arca did instead. Never post your Arca number.
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game
+      placeholder: Emerald, Platinum, Scarlet...
+  - type: dropdown
+    id: part
+    attributes:
+      label: Where did it go wrong?
+      options:
+        - Moving Pokémon in or out
+        - The bank on my PC
+        - Cloud backup
+        - Something else
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Where are you running it?
+      options:
+        - Windows
+        - Mac
+        - Linux
+  - type: input
+    id: version
+    attributes:
+      label: Arca version
+  - type: markdown
+    attributes:
+      value: If it's about a specific save, attaching the save file (zip it first) makes it way easier to fix.

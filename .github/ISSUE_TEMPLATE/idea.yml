@@ -1,0 +1,10 @@
+name: Idea
+description: Something you want Arca to do
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should Arca do?
+    validations:
+      required: true
