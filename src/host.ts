@@ -1,5 +1,6 @@
 import type { LinkTarget } from "../eff1gy/src/components/ConsoleSaves";
 import { desktop } from "../eff1gy/src/desktop";
+import { links } from "../eff1gy/src/lib/link";
 
 export interface Opened {
   path: string;
@@ -84,7 +85,7 @@ export const host = {
     bridge ? bridge.setCloud(value) : Promise.resolve((value ? localStorage.setItem(CLOUD_KEY, JSON.stringify(value)) : localStorage.removeItem(CLOUD_KEY), true)),
   consoles: !!desktop?.linkGet,
   readFound: (path: string) => desktop!.read(path) as Promise<Opened>,
-  linkGet: (t: LinkTarget) => desktop!.linkGet!(t.host, t.port, t.id, t.media, t.code),
-  linkPut: (t: LinkTarget, data: Uint8Array) => desktop!.linkPut!(t.host, t.port, t.id, t.media, data, t.code),
+  linkGet: (t: LinkTarget) => links.get(t),
+  linkPut: (t: LinkTarget, data: Uint8Array) => links.put(t, data),
   writeSave: (file: Opened, data: Uint8Array) => (bridge && file.path ? bridge.writeSave(file.path, data) : Promise.resolve((download(file.name, data), true))),
 };

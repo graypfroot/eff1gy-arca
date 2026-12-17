@@ -1,4 +1,5 @@
 import { ConsoleSaves, type LinkTarget } from "../eff1gy/src/components/ConsoleSaves";
+import { Modal } from "../eff1gy/src/components/Dialog";
 import { EmuSaves } from "../eff1gy/src/components/EmuSaves";
 import { Icon } from "../eff1gy/src/components/Icon";
 
@@ -11,18 +12,16 @@ interface Props {
 
 export function OpenDialog({ onFile, onLink, onEmu, onClose }: Props) {
   return (
-    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog open-dialog">
-        <div className="open-head">
-          <h2>Open a save</h2>
-          <button className="btn" onClick={onFile}><Icon name="folder" size={15} /> Pick a file…</button>
-        </div>
-        <div className="open-lists">
-          <ConsoleSaves onOpen={onLink} />
-          <EmuSaves onOpen={(path) => onEmu(path)} />
-        </div>
-        <button className="btn ghost sm" onClick={onClose}>Close</button>
+    <Modal label="Open a save" onClose={onClose} className="dialog open-dialog">
+      <div className="open-head">
+        <h2>Open a save</h2>
+        <button className="btn" onClick={onFile}><Icon name="folder" size={15} /> Pick a file…</button>
       </div>
-    </div>
+      <div className="open-lists">
+        <ConsoleSaves onOpen={onLink} />
+        <EmuSaves onOpen={(path) => onEmu(path)} />
+      </div>
+      <button className="btn ghost sm" onClick={onClose}>Close</button>
+    </Modal>
   );
 }

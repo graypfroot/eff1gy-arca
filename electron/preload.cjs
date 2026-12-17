@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webFrame } = require("electron");
 
 // the same names eff1gy's console and emulator pickers already call
 contextBridge.exposeInMainWorld("desktop", {
@@ -7,6 +7,14 @@ contextBridge.exposeInMainWorld("desktop", {
   scanEmulators: (extra) => ipcRenderer.invoke("emu:scan", extra),
   pickFolder: () => ipcRenderer.invoke("emu:folder"),
   linkFind: (hosts) => ipcRenderer.invoke("link:find", hosts),
+  setZoom: (zoom) => webFrame.setZoomFactor(zoom),
+  linkInstall: (hosts, typed) => ipcRenderer.invoke("link:install", hosts, typed),
+  linkStopInstall: () => ipcRenderer.invoke("link:stopInstall"),
+  onLinkInstalling: (fn) => {
+    const heard = (_e, step) => fn(step);
+    ipcRenderer.on("link:installing", heard);
+    return () => ipcRenderer.removeListener("link:installing", heard);
+  },
   linkList: (host, port, code) => ipcRenderer.invoke("link:list", host, port, code),
   linkGet: (host, port, id, media, code) => ipcRenderer.invoke("link:get", host, port, id, media, code),
   linkPut: (host, port, id, media, data, code) => ipcRenderer.invoke("link:put", host, port, id, media, data, code),

@@ -1,4 +1,5 @@
 import { NATURES } from "../eff1gy/src/lib/data";
+import { Modal } from "../eff1gy/src/components/Dialog";
 import { Sprite } from "../eff1gy/src/components/Sprite";
 import { PER_BOX, type Bank, type Entry } from "./bank";
 
@@ -20,23 +21,21 @@ export function hits(bank: Bank, query: string) {
 export function BoxPicker({ bank, at, query, onPick, onClose }: { bank: Bank; at: number; query: string; onPick: (box: number) => void; onClose: () => void }) {
   const found = new Map(hits(bank, query));
   return (
-    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog box-picker">
-        <h2>Boxes</h2>
-        <div className="box-grid">
-          {bank.boxes.map((b, i) => {
-            const n = b.slots.filter(Boolean).length;
-            return (
-              <button key={i} className={"box-cell" + (i === at ? " on" : "") + (found.has(i) ? " hit" : "") + (n === PER_BOX ? " full" : "")} title={b.name} onClick={() => onPick(i)}>
-                <span>{i + 1}</span>
-                <small>{found.get(i) ?? n}</small>
-              </button>
-            );
-          })}
-        </div>
-        <button className="btn ghost sm" onClick={onClose}>Close</button>
+    <Modal label="Boxes" onClose={onClose} className="dialog box-picker">
+      <h2>Boxes</h2>
+      <div className="box-grid">
+        {bank.boxes.map((b, i) => {
+          const n = b.slots.filter(Boolean).length;
+          return (
+            <button key={i} className={"box-cell" + (i === at ? " on" : "") + (found.has(i) ? " hit" : "") + (n === PER_BOX ? " full" : "")} title={b.name} aria-label={`${b.name}, ${n} Pokémon${found.has(i) ? `, ${found.get(i)} found` : ""}`} aria-current={i === at || undefined} onClick={() => onPick(i)}>
+              <span>{i + 1}</span>
+              <small>{found.get(i) ?? n}</small>
+            </button>
+          );
+        })}
       </div>
-    </div>
+      <button className="btn ghost sm" onClick={onClose}>Close</button>
+    </Modal>
   );
 }
 
@@ -59,12 +58,12 @@ export function EntryCard({ entry, issues, event, onClose }: { entry: Entry; iss
     ["In Arca since", date(entry.added)],
   ];
   return (
-    <div className="entry-card">
+    <section className="entry-card" aria-label={p.name} onKeyDown={(e) => e.key === "Escape" && onClose()}>
       <div className="entry-top">
         <div className="entry-sprite"><Sprite species={p.species} form={p.formLabel} shiny={p.shiny} egg={entry.egg} /></div>
         <div className="entry-name">
           <b>{entry.egg ? `Egg (${p.name})` : p.defaultName ? p.name : p.nickname}</b>
-          <span>{p.defaultName ? "" : `${p.name} · `}{p.gender === "-" ? "" : p.gender === "M" ? "♂ · " : "♀ · "}{p.shiny ? "Shiny" : "Not shiny"}</span>
+          <span>{p.defaultName ? "" : `${p.name} · `}{p.gender === "-" ? "" : <><span role="img" aria-label={p.gender === "M" ? "Male" : "Female"}>{p.gender === "M" ? "♂" : "♀"}</span> · </>}{p.shiny ? "Shiny" : "Not shiny"}</span>
         </div>
         <button className="btn ghost icon sm" onClick={onClose} aria-label="Close">×</button>
       </div>
@@ -78,9 +77,9 @@ export function EntryCard({ entry, issues, event, onClose }: { entry: Entry; iss
           {issues.map((x, i) => <li key={i} className={x.severe ? "bad" : ""}>{x.text}</li>)}
         </ul>
       ) : issues ? <p className="entry-ok">Looks legal in the game it came from</p> : null}
-      <div className="entry-moves">
+      <div className="entry-moves" role="group" aria-label="Moves">
         {p.moves.filter((m) => m.id).map((m, i) => <span key={i}>{m.name ?? `#${m.id}`}</span>)}
       </div>
-    </div>
+    </section>
   );
 }

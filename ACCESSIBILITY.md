@@ -1,21 +1,46 @@
 # Accessibility
 
-Arca should work for anyone with a save. It's not there yet for everyone, so this says what works and what doesn't.
+Arca should work for anyone with a save.
 
-## What works
+## Settings
 
-- Pokémon in the boxes say what they are when a screen reader or the mouse lands on them.
-- Moving whole boxes has its own buttons.
-- Search and the box overview, so you don't have to page through 100 boxes.
+Click Accessibility at the top.
 
-## What doesn't
+| Setting | What it does |
+| --- | --- |
+| Zoom | Makes everything bigger, up to 200%. `Ctrl` `+` and `Ctrl` `-` work too. |
+| Font | Easy to read is Atkinson Hyperlegible, made for low vision. Dyslexia is OpenDyslexic. |
+| High contrast | Black and white with strong edges. |
+| No animations | Nothing moves. |
+| Keep messages until I close them | Messages at the bottom stay instead of fading after a few seconds. |
 
-- Moving a single Pokémon means dragging it. There's no keyboard way yet.
-- The dot for a Pokémon with something off only changes color.
-- Dark theme only, and the faintest text is lower contrast than it should be.
+High contrast and no animations turn on by themselves if your computer asks for them.
+
+## Keyboard
+
+Everything works without a mouse.
+
+| Keys | What they do |
+| --- | --- |
+| `Tab` | Next button or box |
+| Arrow keys | Move around a box |
+| `Page Up` / `Page Down` | Previous or next box |
+| `Ctrl` `X`, then `Ctrl` `V` | Move a Pokémon, the same as dragging it |
+| `Shift` `F10` or right click | Move it to the other side with one click |
+| `Enter` | Show a Pokémon's details in Arca |
+
+On a Mac it's `Cmd` instead of `Ctrl`.
+
+## Screen readers
+
+Every slot says who's in it. If the checker found something, the slot says that too, and the mark is an exclamation point or a question mark instead of only a color.
+
+This was checked through what Windows hands to a screen reader and with an automatic checker, not yet by someone who uses one every day. If that's you, please say how it goes.
+
+## What doesn't work yet
+
+- Dark theme only.
 - English only.
-
-None of this has been tested with a screen reader or other assistive tech yet.
 
 ## Something in your way?
 

@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { openSave, PARTY, type Loc, type Mon, type SaveFile } from "../eff1gy/src/lib";
+import { readingTime, useAccess, useZoomKeys } from "../eff1gy/src/access";
+import { AccessDialog } from "../eff1gy/src/components/Access";
 import { Icon } from "../eff1gy/src/components/Icon";
+import { MenuPanel, type MenuEntry } from "../eff1gy/src/components/Menu";
+import { SlotGrid } from "../eff1gy/src/components/SlotGrid";
+import { Toasts } from "../eff1gy/src/components/Toasts";
 import { Sprite } from "../eff1gy/src/components/Sprite";
-import { formName } from "../eff1gy/src/components/Storage";
-import { asEntry, count, newBank, PER_BOX, readBank, reconcile, syncText, takesCloud, writeBank, type Bank, type Entry, type Spot } from "./bank";
+import { formName, slotName } from "../eff1gy/src/components/Storage";
+import { asEntry, count, free, newBank, PER_BOX, readBank, reconcile, syncText, takesCloud, writeBank, type Bank, type Entry, type Spot } from "./bank";
 import { hashBytes, hashText, Keeper, type Target } from "./keeper";
 import { CloudPanel, SaveYourNumber } from "./CloudPanel";
 import { OpenDialog } from "./OpenDialog";
@@ -14,7 +19,9 @@ import { host, type CloudLink, type Flag, type Opened } from "./host";
 import logo from "../assets/logo.png";
 
 type Drag = { from: "save"; loc: Loc } | { from: "bank"; at: Spot } | null;
-
+type Drop = { to: "save"; loc: Loc } | { to: "bank"; at: Spot };
+// a slot by what's dragged out of it and what lands in it, the key tells them apart
+interface Place { key: string; start: NonNullable<Drag>; target: Drop; filled: boolean }
 
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 
@@ -29,6 +36,11 @@ function BoxNav({ label, at, total, go, onLabel }: { label: string; at: number; 
 }
 
 const entryTitle = (e: Entry) => `${e.portable.name}${e.portable.defaultName ? "" : ` "${e.portable.nickname}"`} · Lv. ${e.portable.level} · from ${e.game}`;
+const severe = (issues?: Flag["issues"]) => !!issues?.some((x) => x.severe);
+const entryName = (e: Entry, issues?: Flag["issues"]) => {
+  const p = e.portable;
+  return [e.egg ? "Egg" : "", p.defaultName ? p.name : `${p.nickname}, ${p.name}`, `level ${p.level}`, p.gender === "M" ? "Male" : p.gender === "F" ? "Female" : "", p.shiny ? "Shiny" : "", p.item ? p.itemLabel : "", `from ${e.game}`, severe(issues) ? "Illegal" : issues?.length ? "Looks odd" : ""].filter(Boolean).join(", ");
+};
 const monTitle = (s: SaveFile, m: Mon) => (m.bad ? "Can't be read" : `${s.data.species[m.species]?.n ?? "?"}${m.isNicknamed ? ` "${m.nickname}"` : ""} · Lv. ${m.level}`);
 
 export function App() {
@@ -39,7 +51,13 @@ export function App() {
   const [bankBox, setBankBox] = useState(0);
   const [dirty, setDirty] = useState(false);
   const [, setRev] = useState(0);
-  const [toast, setToast] = useState<{ text: string; err?: boolean } | null>(null);
+  const [toast, setToast] = useState<{ id: number; text: string; err?: boolean } | null>(null);
+  const [access, setAccess] = useState(false);
+  const [lifted, setLifted] = useState<{ place: Place; who: unknown } | null>(null);
+  const [menu, setMenu] = useState<{ place: Place; x: number; y: number; byKeys: boolean } | null>(null);
+  const byKeys = useRef(false);
+  useAccess();
+  useZoomKeys();
   const [over, setOver] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [showBoxes, setShowBoxes] = useState(false);
@@ -64,8 +82,9 @@ export function App() {
   const keeper = useRef<Keeper | null>(null);
 
   const say = useCallback((text: string, err = false) => {
-    setToast({ text, err });
-    setTimeout(() => setToast((t) => (t?.text === text ? null : t)), err ? 5000 : 2500);
+    setToast({ id: Date.now(), text, err });
+    const ms = readingTime(text, err ? 5000 : 2500);
+    if (ms < Infinity) setTimeout(() => setToast((t) => (t?.text === text ? null : t)), ms);
   }, []);
 
   const changed = useCallback(() => {
@@ -364,10 +383,11 @@ export function App() {
     }
   }, [save, file, changed, say, busy]);
 
-  const drop = useCallback((target: { to: "save"; loc: Loc } | { to: "bank"; at: Spot }) => {
+  const drop = useCallback((target: Drop) => {
     const d = drag.current;
     drag.current = null;
     setOver(null);
+    setLifted(null);
     const k = keeper.current;
     if (!d || !k || busy()) return;
     if (d.from === "bank" && target.to === "bank") {
@@ -428,7 +448,61 @@ export function App() {
     say(moved ? `Moved ${moved} into the save${stayed ? `, ${stayed} stayed${reasons}` : ""}${behind}` : why.length ? why.join(", ") : "No room or nothing to move", !moved);
   }, [save, party, saveBox, bankBox, changed, say, busy]);
 
-  const slotProps = (key: string, start: Drag, target: Parameters<typeof drop>[0], filled: boolean) => ({
+  // a cut only counts while the same Pokémon is still sitting there
+  const whoIs = (d: NonNullable<Drag>): unknown => (d.from === "save" ? save?.get(d.loc) : bank?.boxes[d.at.box]?.slots[d.at.slot]?.id) ?? null;
+  const cut = lifted && lifted.who !== null && whoIs(lifted.place.start) === lifted.who ? lifted.place : null;
+  const setCut = (p: Place | null) => setLifted(p && { place: p, who: whoIs(p.start) });
+
+  const moveTo = (from: NonNullable<Drag>, target: Drop) => {
+    drag.current = from;
+    drop(target);
+  };
+
+  // the first empty spot over there, starting with the box that's on screen
+  const across = (from: NonNullable<Drag>): Drop | null => {
+    if (from.from === "bank") {
+      if (!save) return null;
+      if (party && save.party.length < 6) return { to: "save", loc: { box: PARTY, index: save.party.length } };
+      const i = save.boxes[saveBox].slots.findIndex((m) => !m);
+      return i < 0 ? null : { to: "save", loc: { box: saveBox, index: i } };
+    }
+    const at = bank && (free(bank, { box: bankBox, slot: 0 }) ?? free(bank));
+    return at ? { to: "bank", at } : null;
+  };
+
+  const menuItems = (p: Place): MenuEntry[] => {
+    const paste = { label: "Paste", shortcut: "Ctrl+V", disabled: !cut, run: () => cut && moveTo(cut.start, p.target) };
+    if (!p.filled) return [paste];
+    const there = across(p.start);
+    return [
+      { label: p.start.from === "save" ? "Move to Arca" : "Move to the save", disabled: !there, run: () => there && moveTo(p.start, there) },
+      null,
+      { label: "Cut", shortcut: "Ctrl+X", run: () => setCut(p) },
+      paste,
+    ];
+  };
+
+  const slotKeys = (p: Place) => (ev: React.KeyboardEvent) => {
+    byKeys.current = ev.key === "ContextMenu" || (ev.key === "F10" && ev.shiftKey);
+    const k = ev.key.toLowerCase();
+    const held = (ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey;
+    if (held && k === "x" && p.filled) setCut(p);
+    else if (held && k === "v" && cut) moveTo(cut.start, p.target);
+    else if (k === "escape" && cut) setCut(null);
+    else return;
+    ev.preventDefault();
+    ev.stopPropagation();
+  };
+
+  const slotProps = (key: string, start: NonNullable<Drag>, target: Drop, filled: boolean) => ({
+    onKeyDown: slotKeys({ key, start, target, filled }),
+    onPointerDown: () => void (byKeys.current = false),
+    onContextMenu: (ev: React.MouseEvent) => {
+      ev.preventDefault();
+      const r = ev.currentTarget.getBoundingClientRect();
+      setMenu({ place: { key, start, target, filled }, x: byKeys.current ? r.left + r.width / 2 : ev.clientX, y: byKeys.current ? r.bottom : ev.clientY, byKeys: byKeys.current });
+      byKeys.current = false;
+    },
     draggable: filled,
     onDragStart: (ev: React.DragEvent) => {
       drag.current = start;
@@ -502,9 +576,10 @@ export function App() {
 
       <header className="arca-top">
         <img className="arca-logo" src={logo} alt="" />
-        <b>Arca</b>
+        <h1>Arca</h1>
         <span className="count">{count(bank)} Pokémon</span>
         <span className="grow" />
+        <button className="btn ghost" onClick={() => setAccess(true)}>Accessibility</button>
         <button className={"btn cloud-btn" + (link ? (conflict !== null ? " warn" : " on") : "")} onClick={() => setShowCloud(true)}>Cloud</button>
         <button className="btn" onClick={() => void open()}>Open Save…</button>
         <button className="btn primary" disabled={!dirty} onClick={() => void write()}>Save</button>
@@ -522,7 +597,7 @@ export function App() {
       )}
 
       <main className="arca-main">
-        <section className="arca-panel">
+        <section className="arca-panel" aria-label="Save">
           <div className="panel-head">
             <div className="who">
               <b>{file ? file.name : "No save open"}</b>
@@ -530,25 +605,27 @@ export function App() {
             </div>
             {save && sb && (
               <div className="head-tools">
-                <button className={"btn sm" + (party ? " on" : "")} onClick={() => setParty((p) => !p)}>Party</button>
-                {!party && <BoxNav label={sb.name || `Box ${saveBox + 1}`} at={saveBox} total={save.boxes.length} go={setSaveBox} />}
+                <button className={"btn sm" + (party ? " on" : "")} aria-pressed={party} onClick={() => setParty((p) => !p)}>Party</button>
+                {!party && <BoxNav label={sb.name?.trim() || `Box ${saveBox + 1}`} at={saveBox} total={save.boxes.length} go={setSaveBox} />}
                 <button className="btn sm" onClick={allToArca} title="Move everything shown here into Arca">All to Arca</button>
                 {host.checks && file?.path && !file.link && <button className="btn sm ghost" onClick={() => void editInEff1gy()}>Edit in Eff1gy</button>}
               </div>
             )}
           </div>
           {save && sb ? (
-            <div className="grid" style={{ "--cols": party ? 3 : sb.slots.length > 20 ? 6 : 4 } as React.CSSProperties}>
-              {(party ? Array.from({ length: 6 }, (_, i) => save.party[i] ?? null) : sb.slots).map((m, i) => {
+            <SlotGrid label={party ? "Party" : sb.name?.trim() || `Box ${saveBox + 1}`} cols={party ? 3 : sb.slots.length > 20 ? 6 : 4} size={party ? 6 : sb.slots.length}
+              onTurn={party ? undefined : (d) => setSaveBox((b) => (b + d + save.boxes.length) % save.boxes.length)}
+              slot={(i, spot) => {
+                const m = (party ? save.party[i] : sb.slots[i]) ?? null;
                 const loc = party ? { box: PARTY, index: i } : { box: saveBox, index: i };
                 const key = party ? `p:${i}` : `s${saveBox}:${i}`;
                 return (
-                  <button key={i} title={m ? monTitle(save, m) : undefined} className={"slot" + (m ? " filled" : "") + (over === key ? " drop" : "")} {...slotProps(key, { from: "save", loc }, { to: "save", loc }, !!m)}>
+                  <button key={i} {...spot} aria-label={(m ? slotName(save, m) : "Empty") + (cut?.key === key ? ", Cut" : "")} title={m ? monTitle(save, m) : undefined}
+                    className={"slot" + (m ? " filled" : "") + (over === key ? " drop" : "") + (cut?.key === key ? " lifted" : "")} {...slotProps(key, { from: "save", loc }, { to: "save", loc }, !!m)}>
                     {m && <Sprite species={m.species} form={formName(save, m)} shiny={!m.bad && save.isShiny(m)} egg={m.isEgg} bad={m.bad} />}
                   </button>
                 );
-              })}
-            </div>
+              }} />
           ) : (
             <div className="empty-panel">
               <button className="btn lg" onClick={() => void open()}><Icon name="folder" size={16} /> Open a save</button>
@@ -556,7 +633,7 @@ export function App() {
           )}
         </section>
 
-        <section className="arca-panel bank">
+        <section className="arca-panel bank" aria-label="Arca">
           <div className="panel-head">
             <div className="who">
               <b>Arca</b>
@@ -568,30 +645,29 @@ export function App() {
             </div>
           </div>
           <div className="bank-search">
-            <input className="field" placeholder="Search Arca: name, move, trainer, game, shiny…" value={query} spellCheck={false} onChange={(e) => setQuery(e.target.value)} />
+            <input className="field" placeholder="Search Arca: name, move, trainer, game, shiny…" aria-label="Search Arca: name, move, trainer, game, shiny…" value={query} spellCheck={false} onChange={(e) => setQuery(e.target.value)} />
             {query.trim() && (
-              <div className="bank-hits">
+              <div className="bank-hits" role="status">
                 {hits(bank, query).length ? hits(bank, query).slice(0, 24).map(([b, n]) => (
                   <button key={b} className={"btn sm" + (b === bankBox ? " on" : "")} onClick={() => setBankBox(b)}>Box {b + 1} · {n}</button>
                 )) : <span className="muted">Nothing matches</span>}
               </div>
             )}
           </div>
-          <div className="grid" style={{ "--cols": 6 } as React.CSSProperties}>
-            {Array.from({ length: PER_BOX }, (_, i) => {
+          <SlotGrid label={bb.name} cols={6} size={PER_BOX} onTurn={(d) => setBankBox((b) => (b + d + bank.boxes.length) % bank.boxes.length)}
+            slot={(i, spot) => {
               const e = bb.slots[i];
               const at = { box: bankBox, slot: i };
               const key = `b${bankBox}:${i}`;
               return (
-                <button key={i} title={e ? entryTitle(e) : undefined} onClick={() => e && setPicked(at)}
-                  className={"slot" + (e ? " filled" : "") + (over === key ? " drop" : "") + (e && query.trim() && !matches(e, query) ? " dim" : "") + (picked?.box === bankBox && picked.slot === i ? " sel" : "")}
+                <button key={i} {...spot} aria-selected={picked?.box === bankBox && picked.slot === i} aria-label={(e ? entryName(e, flags.get(e.id)) : "Empty") + (cut?.key === key ? ", Cut" : "")} title={e ? entryTitle(e) : undefined} onClick={() => e && setPicked(at)}
+                  className={"slot" + (e ? " filled" : "") + (over === key ? " drop" : "") + (e && query.trim() && !matches(e, query) ? " dim" : "") + (picked?.box === bankBox && picked.slot === i ? " sel" : "") + (cut?.key === key ? " lifted" : "")}
                   {...slotProps(key, { from: "bank", at }, { to: "bank", at }, !!e)}>
                   {e && <Sprite species={e.portable.species} form={e.portable.formLabel} shiny={e.portable.shiny} egg={e.egg} />}
-                  {e && flags.get(e.id)?.length ? <span className={"flag" + (flags.get(e.id)!.some((x) => x.severe) ? " bad" : "")} /> : null}
+                  {e && flags.get(e.id)?.length ? <span className={"flag" + (severe(flags.get(e.id)) ? " bad" : "")}>{severe(flags.get(e.id)) ? "!" : "?"}</span> : null}
                 </button>
               );
-            })}
-          </div>
+            }} />
           {picked && bank.boxes[picked.box]?.slots[picked.slot] && <EntryCard entry={bank.boxes[picked.box].slots[picked.slot]!} issues={flags.get(bank.boxes[picked.box].slots[picked.slot]!.id)} event={events.get(bank.boxes[picked.box].slots[picked.slot]!.id)} onClose={() => setPicked(null)} />}
         </section>
       </main>
@@ -608,14 +684,9 @@ export function App() {
         />
       )}
 
-      {toast && (
-        <div className="toasts">
-          <div className={"toast" + (toast.err ? " err" : "")}>
-            <Icon name={toast.err ? "alert" : "check"} size={15} />
-            <span>{toast.text}</span>
-          </div>
-        </div>
-      )}
+      {access && <AccessDialog onClose={() => setAccess(false)} />}
+      {menu && <MenuPanel label="Pokémon" items={menuItems(menu.place)} x={menu.x} y={menu.y} byKeys={menu.byKeys} onClose={() => setMenu(null)} />}
+      <Toasts list={toast ? [toast] : []} onDrop={() => setToast(null)} />
     </div>
   );
 }

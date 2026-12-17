@@ -1,10 +1,11 @@
-const { app, BrowserWindow, dialog, ipcMain, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, net, shell } = require("electron");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
 const { makeSaves, keep, writeSafe } = require("./saves.cjs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const link = require("../eff1gy/electron/link.cjs");
+const { answerInstalls } = require("../eff1gy/electron/install.cjs");
 const { findSaves } = require("../eff1gy/electron/emulators.cjs");
 
 const DEV = process.argv.includes("--dev");
@@ -74,6 +75,7 @@ ipcMain.handle("file:read", (_e, file) => {
   return readPicked(file);
 });
 ipcMain.handle("link:find", (_e, hosts) => link.find({ hosts: Array.isArray(hosts) ? hosts.map(String) : [] }));
+answerInstalls(ipcMain, net);
 ipcMain.handle("link:list", (_e, host, port, code) => link.list(String(host), Number(port), String(code ?? "")));
 ipcMain.handle("link:get", async (_e, host, port, id, media, code) => new Uint8Array(await link.get(String(host), Number(port), String(id), Number(media), String(code ?? ""))));
 ipcMain.handle("link:put", (_e, host, port, id, media, data, code) => link.put(String(host), Number(port), String(id), Number(media), Buffer.from(data), String(code ?? "")));
