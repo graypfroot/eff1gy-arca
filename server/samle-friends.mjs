@@ -61,7 +61,7 @@ export function cleanProfile(body) {
   return { name, pic: p.pic, status, games, ...(dex ? { dex } : {}) };
 }
 
-export function makeFriends({ root, now, locked, tooMany, ipOf, send, readBody, writeAtomic, freeDisk }) {
+export function makeFriends({ root, now, locked, tooMany, ipOf, send, readBody, writeAtomic, freeDisk, stats }) {
   const home = join(root, "samle");
   const births = new Map(), asks = new Map();
   const fileOf = (id) => join(home, "p", id.slice(0, 2), `${id}.json`);
@@ -125,6 +125,7 @@ export function makeFriends({ root, now, locked, tooMany, ipOf, send, readBody, 
       }
       const p = { code, ...clean, friends: [], waiting: [], asking: [], blocked: [], at: new Date(now()).toISOString() };
       await save(id, p);
+      stats.count("samle.new");
       return { profile: p };
     }
     return { status: 503, error: "try again" };
@@ -168,6 +169,7 @@ export function makeFriends({ root, now, locked, tooMany, ipOf, send, readBody, 
         await rm(fileOf(id), { force: true });
         await writeAtomic(codeFile(me.code), "gone");
       });
+      stats.count("samle.deleted");
       return send(res, 200, { ok: true });
     }
 
@@ -199,11 +201,13 @@ export function makeFriends({ root, now, locked, tooMany, ipOf, send, readBody, 
           put(them, "friends", [...without(them.friends, me.code), me.code].slice(-FRIENDS.friends));
           put(me, "waiting", without(me.waiting, them.code));
           put(them, "asking", without(them.asking, me.code));
+          stats.count("samle.friends");
         } else {
           if ((me.asking ?? []).length >= FRIENDS.asking || (them.waiting ?? []).length >= FRIENDS.waiting || (me.friends ?? []).length >= FRIENDS.friends) return;
           put(me, "asking", [...without(me.asking, them.code), them.code]);
           put(them, "waiting", [...without(them.waiting, me.code), me.code]);
           put(me, "blocked", without(me.blocked, them.code));
+          stats.count("samle.asks");
         }
       } else if (act[1] === "answer") {
         if (!me.waiting?.includes(them.code)) return;
@@ -212,6 +216,7 @@ export function makeFriends({ root, now, locked, tooMany, ipOf, send, readBody, 
         if (body.yes === true && (me.friends ?? []).length < FRIENDS.friends) {
           put(me, "friends", [...without(me.friends, them.code), them.code]);
           put(them, "friends", [...without(them.friends, me.code), me.code]);
+          stats.count("samle.friends");
         }
       } else {
         for (const [p, q] of [[me, them], [them, me]]) for (const k of ["friends", "waiting", "asking"]) put(p, k, without(p[k], q.code));

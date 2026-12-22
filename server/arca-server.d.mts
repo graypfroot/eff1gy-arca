@@ -1,4 +1,5 @@
 import type { Server } from "node:http";
+import type { Stats } from "./stats.mjs";
 export const LIMITS: {
   blob: number;
   freeDisk: number;
@@ -32,4 +33,5 @@ export function makeServer(opts: {
   now?: () => number;
   trustProxy?: boolean;
   freeDisk?: number;
+  stats?: Stats;
 }): Server;

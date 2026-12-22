@@ -45,6 +45,7 @@ on a second pc, type the same number and arca keeps both in sync. it grabs the n
 - lose the number and the cloud copy is gone for good. the bank on your pc is still fine
 - when [bytte](https://github.com/graypfroot/eff1gy-bytte) trades with your bank, the server also keeps the last 200 trade receipts next to it. they're just random ids, so bytte can ask whether an upload landed when the connection dropped
 - the same server passes eff1gy link sessions along when someone edits their 3ds from a phone. those are sealed between the phone and the 3ds, and only kept in memory while the session lasts
+- the server keeps daily totals, like how many link sessions, new accounts, trades and friend requests there were that day. just the numbers, nothing about who, from where, or what was in them
 
 ## samle friends
 

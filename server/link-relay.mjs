@@ -2,8 +2,8 @@ import { createHash, timingSafeEqual } from "node:crypto";
 
 // remote eff1gy link. a console running link opens a room and keeps asking for work, a phone with eff1gy in the browser
 // drops requests in and picks up the answers. everything in between is sealed with a key only those two have (it comes
-// from the code the console shows), so this only ever passes along bytes it can't read or change. nothing is kept on disk
-// and a room is gone a few minutes after the console stops asking
+// from the code the console shows), so this only ever passes along bytes it can't read or change. nothing but daily totals is
+// kept on disk and a room is gone a few minutes after the console stops asking
 
 const MB = 1024 * 1024;
 export const LINK = {
@@ -27,7 +27,7 @@ const KINDS = new Set(["3DS", "Switch"]);
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const same = (a, b) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
-export function makeRelay({ now, send, readBody, tooMany, ipOf }) {
+export function makeRelay({ now, send, readBody, tooMany, ipOf, stats }) {
   const rooms = new Map();
   const opens = new Map();
   // codes are short enough to type, so wrong ones are counted. a handful an hour is plenty for typos
@@ -148,6 +148,7 @@ export function makeRelay({ now, send, readBody, tooMany, ipOf }) {
         answerWaits: new Map(),
         consoleWait: null,
       });
+      stats.count(body.kind === "3DS" ? "link.3ds" : "link.switch");
       return send(res, 200, { ok: true });
     }
 
@@ -158,6 +159,10 @@ export function makeRelay({ now, send, readBody, tooMany, ipOf }) {
     if (!r) return send(res, ...missed(req, 404, "no link session there, open Eff1gy Link again"));
     const who = whoIs(req, r);
     if (!who) return send(res, ...missed(req, 401, "not part of this link session"));
+    if (who === "phone" && !r.phoneSeen) {
+      r.phoneSeen = true;
+      stats.count("link.phone");
+    }
     const [, code, action, id] = m;
 
     if (!action && req.method === "GET") return send(res, 200, { online: now() - r.lastConsole < LINK.online, kind: r.kind });
@@ -197,6 +202,7 @@ export function makeRelay({ now, send, readBody, tooMany, ipOf }) {
       if (!charge(r, body.length)) return send(res, 429, { error: "that's more than the link relay passes along in an hour" });
       r.inflight.delete(id);
       r.answers.set(id, { body, at: now() });
+      stats.count("link.kbToPhone", body.length / 1024);
       deliverAnswer(r, id);
       return send(res, 200, { ok: true });
     }
@@ -210,6 +216,8 @@ export function makeRelay({ now, send, readBody, tooMany, ipOf }) {
       if (!charge(r, body.length)) return send(res, 429, { error: "that's more than the link relay passes along in an hour" });
       const ask = { id: String(++ids), body };
       r.asks.push(ask);
+      stats.count("link.asks");
+      stats.count("link.kbToConsole", body.length / 1024);
       deliverAsk(r);
       return send(res, 200, { id: ask.id });
     }

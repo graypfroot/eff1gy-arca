@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { makeRelay } from "./link-relay.mjs";
 import { makeFriends } from "./samle-friends.mjs";
+import { noStats } from "./stats.mjs";
 
 export { LINK } from "./link-relay.mjs";
 
@@ -59,7 +60,7 @@ const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/;
 const sumOf = (entry) => createHash("sha256").update(JSON.stringify(entry)).digest("hex").slice(0, 32);
 const sameKey = (a, b) => typeof a === "string" && typeof b === "string" && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
-export function makeServer({ root, check, checkEntry, now = () => Date.now(), trustProxy = true, freeDisk = LIMITS.freeDisk }) {
+export function makeServer({ root, check, checkEntry, now = () => Date.now(), trustProxy = true, freeDisk = LIMITS.freeDisk, stats = noStats }) {
   if (typeof check !== "function") throw new Error("the server needs a bank checker");
   const locks = new Map();
   const hits = new Map();
@@ -163,6 +164,7 @@ export function makeServer({ root, check, checkEntry, now = () => Date.now(), tr
       while (rooms.has(code));
       const seat = randomBytes(24).toString("base64url");
       rooms.set(code, { seats: [seat, null], offers: [null, null], sums: [null, null], confirmed: [null, null], got: [false, false], state: "open", at: now(), doneAt: 0 });
+      stats.count("trade.opened");
       return send(res, 200, { code, seat });
     }
     const m = /^\/v1\/trades\/([^/]+)(?:\/(join|offer|confirm|got))?$/.exec(url.pathname);
@@ -175,6 +177,7 @@ export function makeServer({ root, check, checkEntry, now = () => Date.now(), tr
       if (room.seats[1]) return send(res, 409, { error: "someone already joined that trade" });
       room.seats[1] = randomBytes(24).toString("base64url");
       room.at = now();
+      stats.count("trade.joined");
       return send(res, 200, { seat: room.seats[1] });
     }
     if (!room) return send(res, 404, { error: "that trade is over" });
@@ -212,6 +215,7 @@ export function makeServer({ root, check, checkEntry, now = () => Date.now(), tr
       if (room.confirmed[0] === room.sums[1] && room.confirmed[1] === room.sums[0]) {
         room.state = "done";
         room.doneAt = now();
+        stats.count("trade.done");
       }
       return send(res, 200, view(room, i));
     }
@@ -224,7 +228,7 @@ export function makeServer({ root, check, checkEntry, now = () => Date.now(), tr
     return send(res, 405, { error: "nope" });
   }
 
-  const relay = makeRelay({ now, send, readBody, tooMany, ipOf });
+  const relay = makeRelay({ now, send, readBody, tooMany, ipOf, stats });
 
   async function handle(req, res) {
     if (req.method === "OPTIONS") {
@@ -251,6 +255,7 @@ export function makeServer({ root, check, checkEntry, now = () => Date.now(), tr
     }
 
     if (url.pathname === "/v1/account" && req.method === "DELETE") {
+      if (await metaOf(who.id)) stats.count("arca.deleted");
       await locked(who.id, () => rm(dir, { recursive: true, force: true }));
       return send(res, 200, { ok: true });
     }
@@ -274,6 +279,7 @@ export function makeServer({ root, check, checkEntry, now = () => Date.now(), tr
       const meta = await metaOf(who.id);
       const b = meta?.blobs?.[name];
       if (!b) return send(res, 404, { error: "not found" });
+      stats.count("arca.downloads");
       return send(res, 200, unlock(who.token, await readFile(file)), { etag: b.etag });
     }
 
@@ -315,6 +321,8 @@ export function makeServer({ root, check, checkEntry, now = () => Date.now(), tr
         meta.blobs[name] = { etag, size: clean.length, count: checked.count, at: new Date(now()).toISOString() };
         if (receipt) meta.receipts = [...(meta.receipts ?? []).filter((x) => x.id !== receipt), { id: receipt, at: new Date(now()).toISOString() }].slice(-RECEIPTS_KEPT);
         await writeAtomic(join(dir, "meta.json"), JSON.stringify(meta));
+        stats.count("arca.uploads");
+        if (isNew) stats.count("arca.new");
         return send(res, 200, { etag, count: checked.count });
       });
     }
@@ -322,7 +330,7 @@ export function makeServer({ root, check, checkEntry, now = () => Date.now(), tr
     return send(res, 405, { error: "nope" });
   }
 
-  const friends = makeFriends({ root, now, locked, tooMany, ipOf, send, readBody, writeAtomic, freeDisk });
+  const friends = makeFriends({ root, now, locked, tooMany, ipOf, send, readBody, writeAtomic, freeDisk, stats });
 
   return createServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, (req, res) => {
     handle(req, res).catch((e) => {
